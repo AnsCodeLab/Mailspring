@@ -14,44 +14,45 @@ class ContactsWindowStore extends MailspringStore {
   _listSource = new ListTabular.DataSource.DumbArrayDataSource<Contact>();
 
   _contacts: Contact[] = [];
-  _contactsSubscription: MutableQuerySubscription<Contact> | null = null;
+  _contactsSubscription: MutableQuerySubscription<Contact>;
   _groups: ContactGroup[] = [];
   _books: ContactBook[] = [];
   _search = '';
   _filtered: Contact[] | null = null;
   _editing: string | 'new' | false = false;
 
-  /**
-   * Subscribes to contacts, groups and books. Deferred until Contacts is first shown so the
-   * main window does not run these queries at startup; safe to call repeatedly.
-   */
-  start() {
-    if (this._contactsSubscription) {
-      return;
-    }
-    const contacts = DatabaseStore.findAll<Contact>(Contact)
-      .where(Contact.attributes.refs.greaterThan(0))
-      .where(Contact.attributes.hidden.equal(false));
-    this._contactsSubscription = new MutableQuerySubscription<Contact>(contacts);
+  constructor() {
+    super();
 
-    Rx.Observable.fromNamedQuerySubscription('contacts', this._contactsSubscription).subscribe(
-      (contacts) => {
-        this._contacts = contacts as Contact[];
-        this._filtered = null;
-        this.repopulate();
-      }
-    );
+    window.requestAnimationFrame(() => {
+      AppEnv.displayWindow();
 
-    Rx.Observable.fromQuery(DatabaseStore.findAll<ContactGroup>(ContactGroup)).subscribe(
-      (groups) => {
-        this._groups = groups;
-        this.trigger();
-      }
-    );
+      const contacts = DatabaseStore.findAll<Contact>(Contact)
+        .where(Contact.attributes.refs.greaterThan(0))
+        .where(Contact.attributes.hidden.equal(false));
+      this._contactsSubscription = new MutableQuerySubscription<Contact>(contacts);
 
-    Rx.Observable.fromQuery(DatabaseStore.findAll<ContactBook>(ContactBook)).subscribe((books) => {
-      this._books = books;
-      this.trigger();
+      Rx.Observable.fromNamedQuerySubscription('contacts', this._contactsSubscription).subscribe(
+        (contacts) => {
+          this._contacts = contacts as Contact[];
+          this._filtered = null;
+          this.repopulate();
+        }
+      );
+
+      Rx.Observable.fromQuery(DatabaseStore.findAll<ContactGroup>(ContactGroup)).subscribe(
+        (groups) => {
+          this._groups = groups;
+          this.trigger();
+        }
+      );
+
+      Rx.Observable.fromQuery(DatabaseStore.findAll<ContactBook>(ContactBook)).subscribe(
+        (books) => {
+          this._books = books;
+          this.trigger();
+        }
+      );
     });
   }
 
@@ -85,7 +86,6 @@ class ContactsWindowStore extends MailspringStore {
   }
 
   setPerspective(perspective: ContactsPerspective) {
-    this.start();
     const q = DatabaseStore.findAll<Contact>(Contact)
       .where(Contact.attributes.refs.greaterThan(0))
       .where(Contact.attributes.hidden.equal(false));
