@@ -203,7 +203,7 @@ export const BLOCK_CONFIG: {
         dir = 'rtl';
       }
 
-      const sourceClassName = node.data['className'] || node.data.get('className');
+      const sourceClassName = readBlockData(node.data, 'className');
       const className = [
         sourceClassName,
         !targetIsHTML && nodeIsEmpty(node) && 'empty-composer-block',

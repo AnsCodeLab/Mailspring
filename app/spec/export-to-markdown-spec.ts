@@ -18,6 +18,7 @@ function makeMessage(overrides: Record<string, unknown> = {}) {
     to: [{ name: 'Bob', email: 'bob@example.com' }],
     cc: [],
     files: [],
+    categories: () => [],
     ...overrides,
   } as any;
 }
@@ -207,7 +208,7 @@ describe('MessageControls "Export as Markdown" dropdown item', () => {
         ...makeMessage({ id: 'only-me' }),
         accountId: 'a1',
         draft: false,
-        folder: { id: 'inbox-id', role: 'inbox' },
+        categories: () => [{ id: 'inbox-id', role: 'inbox' }],
         canReplyAll: () => true,
         ...overrides,
       };
@@ -228,14 +229,18 @@ describe('MessageControls "Export as Markdown" dropdown item', () => {
 
     it('is omitted for messages already in Trash', () => {
       spyOn(CategoryStore, 'getTrashCategory').andReturn(trash);
-      const message = trashableMessage({ folder: { id: 'trash-id', role: 'trash' } });
-      const names = makeControls({ message })._items().map((i) => i.name);
+      const message = trashableMessage({ categories: () => [{ id: 'trash-id', role: 'trash' }] });
+      const names = makeControls({ message })
+        ._items()
+        .map((i) => i.name);
       expect(names).not.toContain('Move to Trash');
     });
 
     it('is omitted when the account has no trash folder', () => {
       spyOn(CategoryStore, 'getTrashCategory').andReturn(null);
-      const names = makeControls({ message: trashableMessage() })._items().map((i) => i.name);
+      const names = makeControls({ message: trashableMessage() })
+        ._items()
+        .map((i) => i.name);
       expect(names).not.toContain('Move to Trash');
     });
   });
