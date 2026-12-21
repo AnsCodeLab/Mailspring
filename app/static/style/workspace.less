@@ -98,7 +98,8 @@ body.is-blurred {
       background: none;
       box-shadow: 0 0.5px 0 @btn-border-color, 0 -0.5px 0 @btn-border-color,
         0.5px 0 0 @btn-border-color, -0.5px 0 0 @btn-border-color;
-      img {
+      img,
+      &.item-compose svg {
         opacity: 0.5;
       }
     }
@@ -118,6 +119,11 @@ body.is-blurred {
     @toolbar-background-color 100%
   );
   color: @text-color-heading;
+}
+
+// The nav rail shares the toolbar's surface; each platform block below sets both together.
+.nav-rail-frame {
+  background: @toolbar-background-color;
 }
 
 .sheet-toolbar {
@@ -145,6 +151,19 @@ body.is-blurred {
 
   .item-compose {
     order: 101;
+    svg {
+      color: fade(@text-color-heading, 80%);
+      vertical-align: middle;
+    }
+    &:active svg {
+      color: fade(@text-color-heading, 90%);
+    }
+  }
+
+  // Items carry the gap on their left, so a column ends flush and the next column's first item
+  // makes the one gap between them. Only the window's edge needs its own.
+  .sheet-toolbar-container > [role='toolbar']:last-child > .item-container {
+    padding-right: @toolbar-gap;
   }
 
   .item-container {
@@ -190,7 +209,7 @@ body.is-blurred {
 
   .btn-toolbar {
     margin-top: 5px;
-    margin-left: @spacing-three-quarters;
+    margin-left: @toolbar-gap;
     margin-right: 0;
     flex-shrink: 0;
     line-height: 1.75em;
@@ -205,13 +224,30 @@ body.is-blurred {
       background-color: fade(@text-color-heading, 90%);
     }
   }
-  .btn-toolbar:only-of-type {
-    margin-right: 6px;
+
+  .btn-ghost,
+  .btn-bare {
+    min-width: 1.75em;
+    height: 1.75em;
+    margin-top: 5px;
+  }
+  .btn-ghost:not([aria-pressed='true']) img.content-mask,
+  .btn-bare img.content-mask {
+    background-color: fade(@text-color-heading, 80%);
+  }
+  .btn-bare:not(.disabled) {
+    &:hover,
+    &:focus-visible {
+      outline: none;
+      img.content-mask {
+        background-color: @component-active-color;
+      }
+    }
   }
 
   .button-group {
     display: flex;
-    margin-left: @spacing-three-quarters;
+    margin-left: @toolbar-gap;
     .btn.btn-toolbar {
       margin-left: 0;
       margin-right: 0;
@@ -229,8 +265,6 @@ body.is-blurred {
       }
       &:last-child {
         border-left: 0;
-        border-top-left-radius: 0;
-        border-bottom-left-radius: 0;
       }
     }
   }
@@ -363,12 +397,18 @@ body.is-blurred {
     background-image: none;
     background: @panel-background-color;
   }
+  .nav-rail-frame {
+    background: @panel-background-color;
+  }
   .sheet-toolbar {
     border-bottom: 1px solid fade(@text-color, 10%);
   }
 
   .toolbar-window-controls {
     margin-top: ((@toolbar-height-darwin - 20px) / 2);
+    // Size to the buttons rather than stretching to the bar, so the strip
+    // below them still drags the window.
+    align-self: flex-start;
 
     // macOS 26+ gumdrops: 14px circles on a 23px pitch.
     button {
@@ -383,7 +423,8 @@ body.is-blurred {
         position: absolute;
         inset: 0;
         background-repeat: no-repeat;
-        background-size: 14px 14px;
+        // Fills the button, so a theme that resizes it keeps the glyph centered.
+        background-size: 100% 100%;
         opacity: 0;
       }
       &:active {
@@ -444,7 +485,9 @@ body.is-blurred {
 
     // Let column toolbars fill the bar so items without a fixed height can be
     // centered with flexbox instead of a line-height tied to the bar height.
-    [role='toolbar'] {
+    // Scoped to the columns: nested toolbars such as the traffic lights would
+    // otherwise overhang the bar and block window dragging below it.
+    .sheet-toolbar-container > [role='toolbar'] {
       height: 100%;
     }
     .item-back,
@@ -482,6 +525,19 @@ body.is-blurred {
       }
     }
 
+    .btn-bare {
+      height: @toolbar-btn-height-darwin;
+      min-width: @toolbar-btn-height-darwin;
+      margin-top: ((@toolbar-height-darwin - @toolbar-btn-height-darwin) / 2);
+    }
+    // A ghost's fill shows on hover, so it matches the nav rail's 32px items.
+    .btn-ghost {
+      height: 32px;
+      min-width: 32px;
+      margin-top: ((@toolbar-height-darwin - 32px) / 2);
+      margin-right: ((@toolbar-btn-height-darwin - 32px) / 2); // the icon stays where 30px put it
+    }
+
     .button-group {
       // Explicit height: as a flex item of a full-height toolbar column the
       // group would otherwise stretch and its outline would hang below the buttons.
@@ -494,16 +550,6 @@ body.is-blurred {
         box-shadow: none;
         &:not(:first-child) {
           border-left: 1px solid fade(@text-color, 10%);
-        }
-        // Set both ends explicitly: a lone button is also :last-child, which
-        // the base rules use to square off the left corners.
-        &:first-child {
-          border-top-left-radius: @toolbar-btn-radius-darwin;
-          border-bottom-left-radius: @toolbar-btn-radius-darwin;
-        }
-        &:last-child {
-          border-top-right-radius: @toolbar-btn-radius-darwin;
-          border-bottom-right-radius: @toolbar-btn-radius-darwin;
         }
       }
     }
@@ -534,6 +580,7 @@ body.platform-win32.window-type-default {
   .toolbar-menu-control {
     display: inherit;
     order: 10000 /*rtl: -10000 */;
+    margin-left: @toolbar-gap;
     .btn-toolbar {
       margin-left: 0;
       padding: 0 17px;
@@ -573,6 +620,9 @@ body.platform-linux {
   // hairline separates the bar from content.
   .sheet-toolbar-container {
     background-image: none;
+    background: @background-primary;
+  }
+  .nav-rail-frame {
     background: @background-primary;
   }
   .sheet-toolbar {
@@ -666,6 +716,9 @@ body.platform-win32 {
     cursor: ew-resize;
   }
 
+  .nav-rail-frame {
+    background: @background-primary;
+  }
   .sheet-toolbar-container {
     background-image: none;
     background: @background-primary;

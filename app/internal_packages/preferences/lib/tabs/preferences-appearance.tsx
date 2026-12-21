@@ -1,12 +1,44 @@
-import { RetinaImg, RovingTabIndexToolbar } from 'mailspring-component-kit';
-import { localized } from 'mailspring-exports';
+import {
+  RetinaImg,
+  RovingTabIndexToolbar,
+  SettingsGroup,
+  SettingsPageHeading,
+  SettingsRow,
+  TextSelect,
+} from 'mailspring-component-kit';
+import { AccountStore, localized, WorkspaceStore } from 'mailspring-exports';
 import React from 'react';
+import classnames from 'classnames';
+import { pathToFileURL } from 'url';
 import { isWaylandSession } from '../../../../src/browser/is-wayland';
 import SystemTrayIconStore from '../../../system-tray/lib/system-tray-icon-store';
 import { ConfigLike } from '../types';
+import ThemePicker from './appearance/theme-picker';
 import ConfigSchemaItem from './config-schema-item';
+import { confirm } from './confirm';
 
-class AppearanceScaleSlider extends React.Component<
+// Restore Defaults leaves the accent color and Linux's window controls alone.
+const RESTORED_KEY_PATHS = [
+  'core.theme',
+  'core.appearance.lightThemeName',
+  'core.appearance.darkThemeName',
+  'core.workspace.interfaceZoom',
+  'core.workspace.trayIconStyle',
+  'core.workspace.traySystemTheme',
+];
+
+const MIN_ZOOM = 0.8;
+const MAX_ZOOM = 1.4;
+const STANDARD_ZOOM = 1;
+
+// `--at`, how far along the slider a scale sits, from 0 to 1. Zooming from the View menu can pass
+// either end.
+const trackPosition = (zoom: number) => {
+  const at = (zoom - MIN_ZOOM) / (MAX_ZOOM - MIN_ZOOM);
+  return { ['--at' as string]: Math.min(1, Math.max(0, at)) } as React.CSSProperties;
+};
+
+export class AppearanceScaleSlider extends React.Component<
   { id: string; config: ConfigLike },
   { value: string }
 > {
@@ -19,37 +51,77 @@ class AppearanceScaleSlider extends React.Component<
     this.state = { value: props.config.get(this.kp) };
   }
 
+  _input = React.createRef<HTMLInputElement>();
+  // Moved but not yet applied.
+  _dragging = false;
+
+  // Rescaling moves the slider under the pointer, so a scale applies when it's let go: the
+  // native change event, which React's onChange doesn't wait for. Chromium skips that event when
+  // the knob ends where it started, so releasing the pointer or a key applies too.
+  componentDidMount() {
+    this._input.current.addEventListener('change', this._apply);
+  }
+
   componentDidUpdate(prevProps: { id: string; config: ConfigLike }) {
-    if (prevProps.config !== this.props.config) {
+    if (prevProps.config !== this.props.config && !this._dragging) {
       this.setState({ value: this.props.config.get(this.kp) });
     }
   }
 
+  componentWillUnmount() {
+    this._input.current.removeEventListener('change', this._apply);
+    if (this._dragging) this._apply();
+  }
+
+  _apply = () => {
+    this._dragging = false;
+    this.props.config.set(this.kp, this._input.current.value);
+  };
+
+  _onRelease = () => {
+    if (this._dragging) this._apply();
+  };
+
+  _onInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+    this._dragging = true;
+    this.setState({ value: e.target.value });
+  };
+
   render() {
     return (
       <div id={this.props.id} className="appearance-scale-slider">
+        <label htmlFor="interface-zoom-slider" className="settings-row-label">
+          {localized('Interface Scale')}
+        </label>
+        <div className="settings-row-hint">
+          {localized(
+            'Scaling adjusts the entire UI, including icons, dividers, and text. Messages you send will still have the same font size. Decreasing scale significantly may make dividers and icons too small to click.'
+          )}
+        </div>
         <div className="ruler">
           <div style={{ flex: 1.02 }}>
             <RetinaImg name="appearance-scale-small.png" mode={RetinaImg.Mode.ContentDark} />
           </div>
-          <div className="midpoint" />
           <div style={{ flex: 2, textAlign: 'right' }}>
             <RetinaImg name="appearance-scale-big.png" mode={RetinaImg.Mode.ContentDark} />
           </div>
         </div>
-        <label htmlFor="interface-zoom-slider" className="sr-only">
-          {localized('Interface Scale')}
-        </label>
-        <input
-          id="interface-zoom-slider"
-          type="range"
-          min={0.8}
-          max={1.4}
-          step={0.05}
-          value={this.state.value}
-          aria-label={localized('Interface Scale')}
-          onChange={(e) => this.props.config.set(this.kp, e.target.value)}
-        />
+        <div className="appearance-scale-track">
+          <span className="appearance-scale-default" style={trackPosition(STANDARD_ZOOM)} />
+          <input
+            id="interface-zoom-slider"
+            type="range"
+            min={MIN_ZOOM}
+            max={MAX_ZOOM}
+            step={0.05}
+            value={this.state.value}
+            style={trackPosition(Number(this.state.value))}
+            ref={this._input}
+            onChange={this._onInput}
+            onPointerUp={this._onRelease}
+            onKeyUp={this._onRelease}
+          />
+        </div>
       </div>
     );
   }
@@ -58,7 +130,7 @@ class AppearanceScaleSlider extends React.Component<
 class MenubarStylePicker extends React.Component<{ config: ConfigLike }> {
   kp = 'core.workspace.menubarStyle';
 
-  onChangeMenubarStyle = (e: React.ChangeEvent<HTMLInputElement>) => {
+  onChangeMenubarStyle = (e: React.ChangeEvent<HTMLSelectElement>) => {
     this.props.config.set(this.kp, e.target.value);
   };
 
@@ -69,7 +141,7 @@ class MenubarStylePicker extends React.Component<{ config: ConfigLike }> {
 
     const waylandNote = isWaylandSession()
       ? localized(
-          '(Native menu bar may not appear on Wayland. A menu button will be shown as a fallback.)'
+          'Native menu bar may not appear on Wayland. A menu button will be shown as a fallback.'
         )
       : '';
 
@@ -78,36 +150,21 @@ class MenubarStylePicker extends React.Component<{ config: ConfigLike }> {
       [
         'autohide',
         localized('Default Window Controls and Auto-hiding Menubar'),
-        localized('(Requires supported window manager. Press `Alt` to show menu.)'),
+        localized('Requires supported window manager. Press `Alt` to show menu.'),
       ],
       ['hamburger', localized('Custom Window Frame and Right-hand Menu'), ''],
     ];
+    const comment = options.find(([enumValue]) => enumValue === val)?.[2];
 
+    const label = localized('Window Controls and Menus');
     return (
-      <section>
-        <h6>{localized('Window Controls and Menus')}</h6>
-        {options.map(([enumValue, description, comment], idx) => (
-          <div key={enumValue} style={{ marginBottom: 10 }}>
-            <label htmlFor={`radio${idx}`}>
-              <input
-                id={`radio${idx}`}
-                type="radio"
-                value={enumValue}
-                name="menubarStyle"
-                checked={val === enumValue}
-                onChange={this.onChangeMenubarStyle}
-              />
-              {` ${description}`}
-              {comment && (
-                <div style={{ paddingLeft: 24, fontSize: '0.9em', opacity: 0.7 }}>{comment}</div>
-              )}
-            </label>
-          </div>
-        ))}
-        <div className="platform-note" style={{ lineHeight: '23px' }}>
-          <div
-            className="btn btn-small"
-            style={{ float: 'right' }}
+      <SettingsRow
+        label={label}
+        hint={[comment, localized('Relaunch to apply window changes.')].filter(Boolean).join(' ')}
+      >
+        <span className="settings-row-controls">
+          <button
+            className="btn"
             onClick={() => {
               console.log('laappearnceng section relaunch');
               require('@electron/remote').app.relaunch();
@@ -115,73 +172,49 @@ class MenubarStylePicker extends React.Component<{ config: ConfigLike }> {
             }}
           >
             {localized('Relaunch')}
-          </div>
-          {localized('Relaunch to apply window changes.')}
-        </div>
-      </section>
+          </button>
+          <TextSelect aria-label={label} value={val} onChange={this.onChangeMenubarStyle}>
+            {options.map(([enumValue, description]) => (
+              <option key={enumValue} value={enumValue}>
+                {description}
+              </option>
+            ))}
+          </TextSelect>
+        </span>
+      </SettingsRow>
     );
   }
 }
 
-class AppearanceModeSwitch extends React.Component<
-  { id: string; config: ConfigLike },
-  { value: string }
-> {
-  static displayName = 'AppearanceModeSwitch';
+const AppearanceModeSwitch = ({ config }: { config: ConfigLike }) => {
+  const current = config.get('core.workspace.mode');
+  return (
+    <RovingTabIndexToolbar label={localized('Layout')} className="appearance-mode-switch">
+      {['list', 'split', 'splitVertical'].map((mode) => (
+        <AppearanceModeOption
+          mode={mode}
+          key={mode}
+          active={current === mode}
+          // The command contains `off` because it names the state the View menu shows it in.
+          onClick={() => AppEnv.commands.dispatch(`navigation:${mode}-mode-off`)}
+        />
+      ))}
+    </RovingTabIndexToolbar>
+  );
+};
 
-  constructor(props) {
-    super(props);
-    this.state = {
-      value: props.config.get('core.workspace.mode'),
-    };
-  }
-
-  componentDidUpdate(prevProps: { id: string; config: ConfigLike }) {
-    if (prevProps.config !== this.props.config) {
-      this.setState({
-        value: this.props.config.get('core.workspace.mode'),
-      });
-    }
-  }
-
-  _onApplyChanges = () => {
-    // The command to be called contains an `off` as this denotes the current
-    // state that is used to show the menu item in an (in)active state.
-    AppEnv.commands.dispatch(`navigation:${this.state.value}-mode-off`);
-  };
-
-  _renderModeOptions() {
-    return ['list', 'split', 'splitVertical'].map((mode) => (
-      <AppearanceModeOption
-        mode={mode}
-        key={mode}
-        active={this.state.value === mode}
-        onClick={() => this.setState({ value: mode })}
-      />
-    ));
-  }
-
-  render() {
-    const hasChanges = this.state.value !== this.props.config.get('core.workspace.mode');
-    let applyChangesClass = 'btn';
-    if (!hasChanges) applyChangesClass += ' btn-disabled';
-
-    return (
-      <div id={this.props.id} className="appearance-mode-switch">
-        <RovingTabIndexToolbar
-          label={localized('Layout')}
-          className="item"
-          style={{ display: 'flex', flexDirection: 'row', alignItems: 'center' }}
-        >
-          {this._renderModeOptions()}
-        </RovingTabIndexToolbar>
-        <div className={applyChangesClass} onClick={this._onApplyChanges}>
-          {localized('Apply Layout')}
-        </div>
-      </div>
-    );
-  }
-}
+/** `followsTheme` draws the icon's shape in the text color, for the one without a color of its own. */
+const TrayIconPreview = ({ path, followsTheme }: { path: string; followsTheme: boolean }) => {
+  const url = pathToFileURL(path).href;
+  return followsTheme ? (
+    <span
+      className="appearance-tray-icon follows-theme"
+      style={{ WebkitMaskImage: `url("${url}")` }}
+    />
+  ) : (
+    <img className="appearance-tray-icon" src={url} alt="" />
+  );
+};
 
 class TrayIconStylePicker extends React.Component<{ config: ConfigLike }> {
   kp = 'core.workspace.trayIconStyle';
@@ -191,57 +224,61 @@ class TrayIconStylePicker extends React.Component<{ config: ConfigLike }> {
   };
 
   render() {
-    const systemTrayIconScore = new SystemTrayIconStore();
+    const trayIcons = new SystemTrayIconStore();
     const val = this.props.config.get(this.kp) || 'blue';
 
     const options = [
       [
         'blue',
         localized('Blue icon for new and unread messages'),
-        localized('(The same blue tray icon is used whether you have new or old unread messages.)'),
-        systemTrayIconScore.inboxFullUnreadIcon(),
+        localized('The same blue tray icon is used whether you have new or old unread messages.'),
+        trayIcons.inboxFullUnreadIcon(),
       ],
       [
         'red',
         localized('Red icon for new and blue icon for unread messages'),
         localized(
-          '(A red tray icon is displayed for new messages and a blue icon for older unread messages.)'
+          'A red tray icon is displayed for new messages and a blue icon for older unread messages.'
         ),
-        systemTrayIconScore.inboxFullNewIcon(),
+        trayIcons.inboxFullNewIcon(),
       ],
       [
         'none',
         localized('No unread status indication'),
         localized(
-          '(The tray icon always shows the default appearance regardless of unread messages.)'
+          'The tray icon always shows the default appearance regardless of unread messages.'
         ),
-        systemTrayIconScore.inboxFullIcon(),
+        trayIcons.inboxFullIcon(),
       ],
     ];
 
     return (
-      <section>
-        <h6>{localized('Tray icon for new messages')}</h6>
-        {options.map(([enumValue, description, comment, icon], idx) => (
-          <div key={enumValue} style={{ marginBottom: 10 }}>
-            <label htmlFor={`tray-sympol-radio${idx}`}>
-              <input
-                id={`tray-sympol-radio${idx}`}
-                type="radio"
-                value={enumValue}
-                name="trayIconStyle"
-                checked={val === enumValue}
-                onChange={this.onChangeTrayIconStyle}
-              />
-              <img src={icon} style={{ height: 16, width: 16 }} />
-              {` ${description} `}
-              {comment && (
-                <div style={{ paddingLeft: 24, fontSize: '0.9em', opacity: 0.7 }}>{comment}</div>
-              )}
-            </label>
+      <SettingsRow>
+        <div className="settings-radio-set appearance-tray-style">
+          <div role="radiogroup" aria-label={localized('Tray icon for new messages')}>
+            {options.map(([enumValue, description, comment, icon], idx) => (
+              <div key={enumValue}>
+                <label htmlFor={`tray-sympol-radio${idx}`}>
+                  <input
+                    id={`tray-sympol-radio${idx}`}
+                    type="radio"
+                    value={enumValue}
+                    name="trayIconStyle"
+                    checked={val === enumValue}
+                    onChange={this.onChangeTrayIconStyle}
+                  />
+                  <TrayIconPreview
+                    path={trayIcons.highResolutionPath(icon)}
+                    followsTheme={enumValue === 'none'}
+                  />
+                  {description}
+                </label>
+                <div className="settings-row-hint">{comment}</div>
+              </div>
+            ))}
           </div>
-        ))}
-      </section>
+        </div>
+      </SettingsRow>
     );
   }
 }
@@ -249,7 +286,7 @@ class TrayIconStylePicker extends React.Component<{ config: ConfigLike }> {
 class TrayIconThemePicker extends React.Component<{ config: ConfigLike }> {
   kp = 'core.workspace.traySystemTheme';
 
-  onChangeTrayIconTheme = (e: React.ChangeEvent<HTMLInputElement>) => {
+  onChangeTrayIconTheme = (e: React.ChangeEvent<HTMLSelectElement>) => {
     this.props.config.set(this.kp, e.target.value);
   };
 
@@ -262,38 +299,24 @@ class TrayIconThemePicker extends React.Component<{ config: ConfigLike }> {
       [
         'automatic',
         localized('Automatic'),
-        localized('(Detect from system theme. On GNOME/Unity, assumes a dark tray background.)'),
+        localized('Detect from system theme. On GNOME/Unity, assumes a dark tray background.'),
       ],
-      [
-        'light',
-        localized('Light tray background'),
-        localized('(Use dark icons for a light tray.)'),
-      ],
-      ['dark', localized('Dark tray background'), localized('(Use light icons for a dark tray.)')],
+      ['light', localized('Light tray background'), localized('Use dark icons for a light tray.')],
+      ['dark', localized('Dark tray background'), localized('Use light icons for a dark tray.')],
     ];
+    const comment = options.find(([enumValue]) => enumValue === val)?.[2];
 
+    const label = localized('Tray icon theme');
     return (
-      <section>
-        <h6>{localized('Tray icon theme')}</h6>
-        {options.map(([enumValue, description, comment], idx) => (
-          <div key={enumValue} style={{ marginBottom: 10 }}>
-            <label htmlFor={`tray-theme-radio${idx}`}>
-              <input
-                id={`tray-theme-radio${idx}`}
-                type="radio"
-                value={enumValue}
-                name="traySystemTheme"
-                checked={val === enumValue}
-                onChange={this.onChangeTrayIconTheme}
-              />
-              {` ${description} `}
-              {comment && (
-                <div style={{ paddingLeft: 24, fontSize: '0.9em', opacity: 0.7 }}>{comment}</div>
-              )}
-            </label>
-          </div>
-        ))}
-      </section>
+      <SettingsRow label={label} hint={comment}>
+        <TextSelect aria-label={label} value={val} onChange={this.onChangeTrayIconTheme}>
+          {options.map(([enumValue, description]) => (
+            <option key={enumValue} value={enumValue}>
+              {description}
+            </option>
+          ))}
+        </TextSelect>
+      </SettingsRow>
     );
   }
 }
@@ -303,9 +326,6 @@ const AppearanceModeOption = function AppearanceModeOption(props: {
   active?: boolean;
   onClick?: (...args: any[]) => any;
 }) {
-  let classname = 'appearance-mode';
-  if (props.active) classname += ' active';
-
   const label = {
     list: localized('Single Panel'),
     split: localized('Two Panel'),
@@ -321,7 +341,7 @@ const AppearanceModeOption = function AppearanceModeOption(props: {
 
   return (
     <div
-      className={classname}
+      className={classnames('appearance-mode-option', { active: props.active })}
       role="button"
       tabIndex={-1}
       aria-pressed={props.active}
@@ -329,7 +349,16 @@ const AppearanceModeOption = function AppearanceModeOption(props: {
       onClick={props.onClick}
       onKeyDown={onKeyDown}
     >
-      <RetinaImg name={`appearance-mode-${props.mode}.png`} mode={RetinaImg.Mode.ContentIsMask} />
+      <span className="appearance-mode-frame">
+        {/* The pictures have a transparent margin around the drawn window. */}
+        <span className="appearance-mode-picture">
+          <RetinaImg
+            name={`appearance-mode-${props.mode}.png`}
+            mode={RetinaImg.Mode.ContentIsMask}
+            style={{ marginTop: -6, marginLeft: -9 }}
+          />
+        </span>
+      </span>
       <div>{label}</div>
     </div>
   );
@@ -338,44 +367,55 @@ const AppearanceModeOption = function AppearanceModeOption(props: {
 class PreferencesAppearance extends React.Component<{ config: ConfigLike; configSchema: any }> {
   static displayName = 'PreferencesAppearance';
 
-  onPickTheme = () => {
-    AppEnv.commands.dispatch('window:launch-theme-picker');
+  _onRestoreDefaults = () => {
+    const restore = confirm({
+      message: localized('Restore Appearance defaults?'),
+      detail: localized(
+        'Layout, theme, interface scale and the tray icon go back to how they start out.'
+      ),
+      action: localized('Restore'),
+    });
+    if (!restore) return;
+    // Layout is app-wide, so the first account stands in for the one setup started with. Through
+    // its command, as the Layout pictures do, so mail's layout changes now too.
+    const layout = WorkspaceStore.defaultLayoutModeFor(AccountStore.accounts()[0]?.provider);
+    AppEnv.commands.dispatch(`navigation:${layout}-mode-off`);
+    RESTORED_KEY_PATHS.forEach((keyPath) => AppEnv.config.unset(keyPath));
   };
 
   render() {
     return (
       <div className="container-appearance">
-        <section>
-          <h6>{localized('Layout')}</h6>
-          <AppearanceModeSwitch id="change-layout" config={this.props.config} />
-        </section>
-        <section>
-          <h6 style={{ marginTop: 10 }}>{localized('Theme and Style')}</h6>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
-            <button className="btn btn-large" style={{ flexShrink: 0 }} onClick={this.onPickTheme}>
-              {localized('Change Theme...')}
-            </button>
-            <ConfigSchemaItem
-              configSchema={
-                this.props.configSchema.properties.appearance.properties.useSystemAccent
-              }
-              keyPath="core.appearance.useSystemAccent"
-              config={this.props.config}
-            />
-          </div>
-        </section>
-        <MenubarStylePicker config={this.props.config} />
-        <section>
-          <h6>{localized('Scaling')}</h6>
-          <AppearanceScaleSlider id="change-scale" config={this.props.config} />
-          <div className="platform-note">
-            {localized(
-              'Scaling adjusts the entire UI, including icons, dividers, and text. Messages you send will still have the same font size. Decreasing scale significantly may make dividers and icons too small to click.'
-            )}
-          </div>
-        </section>
-        <TrayIconStylePicker config={this.props.config} />
-        <TrayIconThemePicker config={this.props.config} />
+        <SettingsPageHeading>{localized('Appearance')}</SettingsPageHeading>
+        <SettingsGroup>
+          <SettingsRow label={localized('Layout')}>
+            <AppearanceModeSwitch config={this.props.config} />
+          </SettingsRow>
+          <ConfigSchemaItem
+            configSchema={this.props.configSchema.properties.appearance.properties.useSystemAccent}
+            keyPath="core.appearance.useSystemAccent"
+            config={this.props.config}
+          />
+          <ConfigSchemaItem
+            configSchema={
+              this.props.configSchema.properties.appearance.properties.adaptEmailsInDarkThemes
+            }
+            keyPath="core.appearance.adaptEmailsInDarkThemes"
+            config={this.props.config}
+          />
+          <SettingsRow>
+            <AppearanceScaleSlider id="change-scale" config={this.props.config} />
+          </SettingsRow>
+          <MenubarStylePicker config={this.props.config} />
+        </SettingsGroup>
+        <ThemePicker />
+        <SettingsGroup heading={localized('Tray icon for new messages')}>
+          <TrayIconStylePicker config={this.props.config} />
+          <TrayIconThemePicker config={this.props.config} />
+        </SettingsGroup>
+        <button className="btn settings-page-button" onClick={this._onRestoreDefaults}>
+          {localized('Restore Defaults...')}
+        </button>
       </div>
     );
   }

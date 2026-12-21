@@ -7,6 +7,7 @@ import {
   ComponentRegistry,
   MutableQuerySubscription,
 } from 'mailspring-exports';
+import { searchMailServers, ServerSearch } from '../../../src/services/search/server-search';
 
 class SearchQuerySubscription extends MutableQuerySubscription<Thread> {
   _searchQuery: string;
@@ -14,6 +15,13 @@ class SearchQuerySubscription extends MutableQuerySubscription<Thread> {
   _connections = [];
   _extDisposables = [];
   _searching = false;
+  _haveLocalResults = false;
+  _parsedQuery = null;
+  // The server searches not yet done
+  _serverSearch: ServerSearch = null;
+  // Set once the last view stops listening. A search that ends later must not start a server
+  // search, update the results or turn off the indicator of the search that replaced it.
+  _tornDown = false;
 
   constructor(searchQuery: string, accountIds: string[]) {
     super(null, { emitResultSet: true });
@@ -28,8 +36,17 @@ class SearchQuerySubscription extends MutableQuerySubscription<Thread> {
   };
 
   performSearch() {
+    if (this._tornDown) return;
     this._searching = true;
+    let parsedQuery = null;
+    try {
+      parsedQuery = SearchQueryParser.parse(this._searchQuery);
+    } catch (e) {
+      console.info('Failed to parse local search query, falling back to generic query', e);
+    }
+    this._parsedQuery = parsedQuery;
     this.performLocalSearch();
+    this.performRemoteSearch();
     this.performExtensionSearch();
   }
 
@@ -38,12 +55,9 @@ class SearchQuerySubscription extends MutableQuerySubscription<Thread> {
     if (this._accountIds.length === 1) {
       dbQuery = dbQuery.where({ accountId: this._accountIds[0] });
     }
-
-    try {
-      const parsedQuery = SearchQueryParser.parse(this._searchQuery);
-      dbQuery = dbQuery.structuredSearch(parsedQuery);
-    } catch (e) {
-      console.info('Failed to parse local search query, falling back to generic query', e);
+    if (this._parsedQuery) {
+      dbQuery = dbQuery.structuredSearch(this._parsedQuery);
+    } else {
       dbQuery = dbQuery.search(this._searchQuery);
     }
     dbQuery = dbQuery
@@ -54,9 +68,45 @@ class SearchQuerySubscription extends MutableQuerySubscription<Thread> {
     this.replaceQuery(dbQuery);
   }
 
+  // The local index holds message bodies only for recent mail, so the query also runs on each
+  // account's server, which downloads the bodies of its newest matches into the index. Results
+  // come from the local query alone: the engine saves the thread of each body it stores, and a
+  // saved thread the results lack runs the query again (StructuredSearchMatcher.evaluate).
+  performRemoteSearch() {
+    if (!this._parsedQuery || !AppEnv.mailsyncBridge) {
+      return;
+    }
+    const search = searchMailServers(this._parsedQuery, this._accountIds);
+    this._serverSearch = search;
+    search.done.then(() => {
+      if (this._serverSearch === search) {
+        this._serverSearch = null;
+        this._completeWhenAnswered();
+      }
+    });
+  }
+
   _createResultAndTrigger() {
+    if (this._tornDown) return;
     super._createResultAndTrigger();
-    if (this._searching) {
+    this._haveLocalResults = true;
+    this._completeWhenAnswered();
+  }
+
+  // A failed local query counts as answered, or the searching indicator would stay on.
+  _onQueryFailed(error: Error) {
+    super._onQueryFailed(error);
+    this._haveLocalResults = true;
+    this._completeWhenAnswered();
+  }
+
+  // The searching indicator stays on until the local results are in, with no query running,
+  // and every server asked has answered: a server can take 10 s or more (Yahoo, live
+  // 2026-10-25), and the threads of the last bodies it stores run the query again just before
+  // it reports done.
+  _completeWhenAnswered() {
+    if (this._tornDown) return;
+    if (this._searching && this._haveLocalResults && !this._updateInFlight && !this._serverSearch) {
       this._searching = false;
       Actions.searchCompleted();
     }
@@ -75,16 +125,6 @@ class SearchQuerySubscription extends MutableQuerySubscription<Thread> {
     this.replaceQuery(dbQuery);
   }
 
-  performRemoteSearch() {
-    // TODO: Perform IMAP search here.
-    //
-    // This is temporarily disabled because we support Gmail's
-    // advanced syntax locally (eg: in: inbox, is:unread), and
-    // search message bodies, so local search is pretty much
-    // good enough for v1. Come back and implement this soon!
-    //
-  }
-
   performExtensionSearch() {
     const searchExtensions = ComponentRegistry.findComponentsMatching({
       role: 'SearchBarResults',
@@ -100,8 +140,13 @@ class SearchQuerySubscription extends MutableQuerySubscription<Thread> {
   }
 
   onLastCallbackRemoved() {
+    this._tornDown = true;
     this._connections.forEach((conn) => conn.end());
     this._extDisposables.forEach((disposable) => disposable.dispose());
+    if (this._serverSearch) {
+      this._serverSearch.cancel();
+      this._serverSearch = null;
+    }
   }
 }
 

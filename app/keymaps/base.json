@@ -19,6 +19,8 @@
   "application:quit": "mod+q",
 
   "window:close": "mod+w",
+  "window:zoom-in": ["mod+=", "mod+shift+=", "mod++"],
+  "window:zoom-out": "mod+-",
 
   "core:snooze-item": "z",
   "core:print-thread": "mod+p",
@@ -44,7 +46,6 @@
   "window:select-account-8": "mod+9",
 
   "window:sync-mail-now": "f5",
-  "application:show-main-window": "mod+0",
   
   "contenteditable:underline": "mod+u",
   "contenteditable:bold": "mod+b",

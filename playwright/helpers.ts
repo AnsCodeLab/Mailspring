@@ -14,6 +14,25 @@ export const APP_ROOT = path.join(REPO_ROOT, 'app');
 const FIXTURE_DIR = '/Users/bengotow/Library/Application Support/Mailspring-dev-building-for-playwright';
 const FIXTURE_DB = path.join(FIXTURE_DIR, 'edgehill.db');
 
+/**
+ * Tutorial tip keys (the wrapped components' displayNames) marked as seen, so no
+ * tip's popover backdrop sits over the window and intercepts clicks.
+ */
+const SEEN_TUTORIAL_TIPS = [
+  'ActivityListButton',
+  'CalendarNavRailItem',
+  'GrammarCheckToggle',
+  'LinkTrackingButton',
+  'ModeToggle',
+  'OpenTrackingButton',
+  'SendLaterButton',
+  'SendRemindersComposerButton',
+  'SendRemindersPopoverButton',
+  'ThreadSearchBar',
+  'ToolbarSnooze',
+  'ViewsHomeNavRailItem',
+];
+
 // ─── Config & Launch ───────────────────────────────────────────────────────
 
 /**
@@ -51,6 +70,8 @@ export function prepareTestConfigDir(): string {
       ],
       workspace: { mode: 'split' },
       keymapTemplate: 'Gmail',
+      whatsNew: { seen: '2.0' },
+      tutorial: { seen: SEEN_TUTORIAL_TIPS },
     };
     delete config['*'].identity;
     delete config['*'].credentials;
@@ -73,6 +94,8 @@ export function prepareTestConfigDir(): string {
           ],
           workspace: { mode: 'split' },
           keymapTemplate: 'Gmail',
+          whatsNew: { seen: '2.0' },
+          tutorial: { seen: SEEN_TUTORIAL_TIPS },
         },
         accounts: [
           {
@@ -168,6 +191,14 @@ export async function launchApp(): Promise<{
   });
 
   const mainWindow = await waitForMainWindow(electronApp);
+
+  // With no saved window state the app sizes itself to the display's work area, capped at
+  // 1440x900, so smaller screens would get a smaller window and different visual snapshots.
+  // Column widths need no pinning: they live in the profile's localStorage, which every run
+  // starts without.
+  await mainWindow.evaluate(() => {
+    require('@electron/remote').getCurrentWindow().setContentSize(1440, 900);
+  });
 
   // Auto-dismiss native Electron dialogs (sync error, credential issues, etc.)
   // so they don't block the renderer during tests. Must run after the main

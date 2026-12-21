@@ -11,8 +11,13 @@ export const asSingle = (obj: any | Array<any>) => {
 };
 
 /** Apply an array of items to a VCard. The underlying API requires that we `set` to
-clear the array and then `add` subsequent items. */
+clear the array and then `add` subsequent items, and an empty array must delete the
+property explicitly or the old values survive. */
 export const setArray = (attr: string, card: any, values: { value: string; type?: string }[]) => {
+  if (values.length === 0) {
+    delete card.data[attr];
+    return;
+  }
   values.forEach(({ value, type }, idx) => {
     const params = {};
     if (type) {
@@ -26,7 +31,17 @@ export const setArray = (attr: string, card: any, values: { value: string; type?
   });
 };
 
+/** A vCard BDAY date (RFC 6350 4.3.1): 1980-01-15, 19800115, --01-15 or --0115 (no year), each
+ optionally followed by a time. Reduced accuracy (1985, 1985-06) leaves the missing parts -1. */
 export const parseBirthday = (date: string) => {
+  const match = /^(\d{4}|--)-?(\d{2})-?(\d{2})/.exec(date.trim());
+  if (match) {
+    return {
+      year: match[1] === '--' ? null : Number(match[1]),
+      month: Number(match[2]),
+      day: Number(match[3]),
+    };
+  }
   const [year, month, day] = [...date.split('-'), -1, -1, -1];
   return { year: Number(year), month: Number(month), day: Number(day) };
 };
@@ -43,14 +58,18 @@ export const serializeBirthday = ({
     if (isNaN(clean)) clean = 0;
     let str = clean.toString();
     if (str.length > count) str = str.slice(0, count);
-    if (str.length < count) str = '0'.repeat(count - str.length) + str.length;
+    if (str.length < count) str = '0'.repeat(count - str.length) + str;
     return str;
   };
   return { value: `${td(date.year, 4)}-${td(date.month, 2)}-${td(date.day, 2)}` };
 };
 
+/** Joins the parts of a structured value; an escaped semicolon (\;) is text, not a separator. */
 export const removeRandomSemicolons = (value: string) => {
-  return value.replace(/;/g, ' ').replace(/  +/g, ' ').trim();
+  return value
+    .replace(/(?<!\\);/g, ' ')
+    .replace(/  +/g, ' ')
+    .trim();
 };
 
 export const formatAddress = (addr: ContactBase['addresses'][0]) => {
@@ -122,7 +141,8 @@ export const parseName = (name: { _data: string } | null) => {
     familyName: parts[0] || '',
     honorificPrefix: parts[3] || '',
     honorificSuffix: parts[4] || '',
-    displayName: `${parts[3] || ''} ${parts[1]} ${parts[0]} ${parts[4] || ''}`.trim(),
+    middleName: parts[2] || '',
+    displayName: [parts[3], parts[1], parts[0], parts[4]].filter(Boolean).join(' '),
   };
 };
 

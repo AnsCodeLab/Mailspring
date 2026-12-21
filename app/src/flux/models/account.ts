@@ -7,6 +7,10 @@ import { MailsyncProcessExit } from 'mailspring-exports';
 let CategoryStore = null;
 let Contact = null;
 
+// The hosts of a Google account added as plain IMAP. imap.googlemail.com is Google's older name
+// for the same server.
+const GMAIL_IMAP_HOSTS = ['imap.gmail.com', 'imap.googlemail.com'];
+
 export interface AccountAutoaddress {
   value: string;
   type: 'cc' | 'bcc';
@@ -106,7 +110,14 @@ export class Account extends ModelWithMetadata {
     smtp_password: string;
     smtp_allow_insecure_ssl: boolean;
     smtp_security: 'SSL / TLS' | 'STARTTLS' | 'none';
+    // SHA-256 of a certificate that failed validation and the user accepted. The sync engine
+    // trusts exactly that certificate for the server, until it presents a different one.
+    imap_certificate_sha256?: string;
+    smtp_certificate_sha256?: string;
     refresh_token: string;
+    // Microsoft accounts only: send through Microsoft Graph instead of SMTP. Set at sign-in
+    // when the user granted Mail.Send; accounts authorized earlier get it by reconnecting.
+    graph_send?: boolean;
     container_folder: string;
   };
   public label: string;
@@ -191,6 +202,22 @@ export class Account extends ModelWithMetadata {
     return this.provider === 'gmail';
   }
 
+  usesOAuth() {
+    return ['gmail', 'office365', 'outlook'].includes(this.provider);
+  }
+
+  // Gmail's system labels have fixed roles, which the sync engine sets again on every pass on any
+  // server advertising X-GM-EXT-1, so a role chosen in Mailspring would not last.
+  rolesAreFixedByServer() {
+    return this.provider === 'gmail' || GMAIL_IMAP_HOSTS.includes(this.settings.imap_host);
+  }
+
+  // Graph addresses one message to all its recipients, so it cannot send each recipient a
+  // body of their own (per-recipient open and link tracking).
+  sendsViaGraph() {
+    return !!(this.settings && this.settings.graph_send);
+  }
+
   // Public: Returns the localized, properly capitalized provider name,
   // like Gmail, Exchange, or Outlook 365
   displayProvider() {
@@ -229,6 +256,11 @@ export class Account extends ModelWithMetadata {
       return CategoryStore.getTrashCategory(this);
     }
     return CategoryStore.getArchiveCategory(this);
+  }
+
+  // The server presented a certificate that is untrusted, or not the one the user accepted.
+  hasCertificateSyncError() {
+    return JSON.stringify(this.syncError || {}).includes('ErrorCertificate');
   }
 
   hasSyncStateError() {

@@ -266,10 +266,37 @@ export class DraftEditingSession extends MailspringStore {
     this._mountedEditor = editor;
   }
 
+  // Public: Brings the draft's body up to date with the mounted editor. Slate applies an edit to
+  // the editor's value at once but reports it through onChange, which feeds this session, a
+  // microtask later; a send reads the body right after an inline image is inserted.
+  applyMountedEditorValue() {
+    const value = this._mountedEditor?.value;
+    if (value && this._draft && value !== this._draft.bodyEditorState) {
+      this.changes.add({ bodyEditorState: value });
+    }
+  }
+
+  // ensureCorrectAccount cannot send from an address that matches no account or
+  // alias, eg: a draft synced from another client, or an alias since removed.
+  hasSendableFromAddress() {
+    const from = this._draft?.from[0];
+    return !!(from && AccountStore.accountForEmail(from.email));
+  }
+
+  static unsendableFromAddressMessage() {
+    return localized(
+      'The From address is not one of your accounts or aliases. Choose a From address and try again.'
+    );
+  }
+
   validateDraftForSending() {
     const miscWarnings = [];
     const miscErrors = [];
     const hasAttachment = this._draft.files && this._draft.files.length > 0;
+
+    if (!this.hasSendableFromAddress()) {
+      miscErrors.push(DraftEditingSession.unsendableFromAddressMessage());
+    }
 
     if (this._draft.subject.length === 0) {
       miscWarnings.push(localized('The subject field is blank.'));

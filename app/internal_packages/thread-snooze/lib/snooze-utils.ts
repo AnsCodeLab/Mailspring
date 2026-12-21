@@ -1,4 +1,3 @@
-import moment, { Moment } from 'moment';
 import {
   localized,
   Actions,
@@ -13,14 +12,11 @@ import {
   Thread,
 } from 'mailspring-exports';
 
-export function snoozedUntilMessage(snoozeDate: string | null, now: Moment = moment()) {
+/** snoozeDate is the ISO string the snooze popover writes, or the Date metadata reads back. */
+export function snoozedUntilMessage(snoozeDate: Date | string | null) {
   let message = localized('Snoozed');
   if (snoozeDate) {
-    const dateFormat = DateUtils.DATE_FORMAT_SHORT;
-    const date = moment(snoozeDate);
-    const hourDifference = moment.duration(date.diff(now)).asHours();
-
-    message += ` ${DateUtils.format(date, dateFormat)}`;
+    message += ` ${DateUtils.dateTimeString(snoozeDate)}`;
   }
   return message;
 }
@@ -43,11 +39,15 @@ export function moveThreads(
         canBeUndone: snooze ? true : false,
       });
     }
+    // Snoozing moves the Inbox copy only, and unsnoozing brings back only what was
+    // snoozed; a Sent copy of the same message is never dragged along.
+    const sourceCat = snooze ? inboxCat : snoozeCat;
     return new ChangeFolderTask({
       source: 'Snooze Move',
       threads: accountThreads,
       taskDescription: description,
       folder: snooze ? snoozeCat : inboxCat,
+      sourceFolderIds: sourceCat ? [sourceCat.id] : [],
       canBeUndone: snooze ? true : false,
     });
   });

@@ -2,544 +2,191 @@
 @import 'ui-variables';
 @import 'ui-mixins';
 
-.fixed-popover .calendar-event-popover {
-  color: fadeout(@text-color, 20%);
-  background-color: @background-primary;
+.fixed-popover-container:has(.quick-event-popover) {
+  .fixed-popover {
+    border-radius: 8px;
+    background: @background-primary;
+    overflow: hidden;
+  }
+
+  .fixed-popover-pointer:not(.shadow) {
+    background-color: @background-primary;
+  }
+}
+
+.calendar-field() {
+  position: relative;
   display: flex;
-  flex-direction: column;
-  font-size: @font-size-small;
-  max-height: 95vh;
-  width: 300px;
+  align-items: center;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 4px;
 
-  .location {
-    color: @text-color-very-subtle;
-    padding: @padding-base-vertical @padding-base-horizontal;
-    word-wrap: break-word;
-    flex-shrink: 0;
-  }
-  .title-wrapper {
-    color: @text-color-inverse;
-    display: flex;
-    font-size: @font-size-larger;
-    background-color: @accent-primary;
-    border-top-left-radius: @border-radius-base;
-    border-top-right-radius: @border-radius-base;
-    padding: @padding-base-vertical @padding-base-horizontal;
-    align-items: center;
-    flex-shrink: 0;
-    .title {
-      padding-right: @padding-base-vertical;
-    }
-  }
-  .edit-icon {
-    background-color: @text-color-inverse;
-    cursor: pointer;
+  &:hover:not(:focus-within) {
+    background: @list-hover-bg;
   }
 
-  .invitees.section {
+  &:has(.clear-button) {
+    padding-right: 28px;
+  }
+
+  input,
+  input:focus {
+    flex: 1;
+    min-width: 0;
     padding: 0;
-
-    > .label {
-      padding-top: @padding-base-vertical;
-      padding-left: @padding-base-horizontal;
-      padding-right: @padding-base-horizontal;
-    }
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    outline: none;
+    font: inherit;
+    color: inherit;
   }
 
-  .invitees .scroll-region-content {
-    max-height: 160px;
-    word-wrap: break-word;
-    position: relative;
-    padding-left: @padding-base-horizontal;
-    padding-right: @padding-base-horizontal;
-    padding-bottom: 4px;
-  }
-
-  .invitees-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin-top: 4px;
-  }
-
-  .attendee-chip {
-    display: inline-flex;
-    align-items: center;
-    background-color: @background-secondary;
-    border-radius: 12px;
-    padding: 2px 8px 2px 4px;
-    font-size: @font-size-small;
-    border: 1px solid @border-color-divider;
-
-    .attendee-status {
-      width: 16px;
-      height: 16px;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 10px;
-      font-weight: bold;
-      margin-right: 4px;
-    }
-
-    .attendee-name {
-      max-width: 180px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    &.accepted .attendee-status {
-      background-color: #34c759;
-      color: white;
-    }
-
-    &.declined .attendee-status {
-      background-color: #ff3b30;
-      color: white;
-    }
-
-    &.tentative .attendee-status,
-    &.needs-action .attendee-status {
-      background-color: #8e8e93;
-      color: white;
-    }
-  }
-  .description {
-    white-space: pre-line;
-    word-wrap: break-word;
-  }
-  .description .scroll-region-content {
-    max-height: 250px;
-    position: relative;
-  }
-  .label {
-    color: @text-color-very-subtle;
-  }
-  .section {
-    border-top: 1px solid @border-color-divider;
-    padding: @padding-base-vertical @padding-base-horizontal;
-  }
-  .row.time {
-    .time-picker {
-      text-align: center;
-    }
-    .time-picker-wrap {
-      margin-right: 5px;
-
-      .time-options {
-        z-index: 10; // So the time pickers show over
-      }
-    }
-  }
-
-  .event-popover-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    padding: @padding-base-vertical @padding-base-horizontal;
-    border-top: 1px solid @border-color-divider;
-    flex-shrink: 0;
-  }
-
-  // ============================================
-  // Event Property Row - Two-column grid layout
-  // ============================================
-  .event-property-row {
+  .clear-button {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 18px;
+    height: 18px;
     display: flex;
     align-items: center;
-    min-height: 32px;
-    padding: @padding-small-vertical @padding-base-horizontal;
-    border-bottom: 1px solid @border-color-divider;
+    justify-content: center;
+    color: @text-color;
+    opacity: 0.5;
 
     &:hover {
-      background-color: fade(@background-secondary, 50%);
+      opacity: 1;
     }
-
-    &:last-child {
-      border-bottom: none;
-    }
-
-    .row-label {
-      width: 80px;
-      text-align: right;
-      padding-right: @padding-base-horizontal;
-      color: @text-color-very-subtle;
-      font-size: @font-size-small;
-      flex-shrink: 0;
-    }
-
-    .row-value {
-      flex: 1;
-      font-size: @font-size-small;
-      color: @text-color;
-      display: flex;
-      align-items: center;
-      gap: @padding-base-vertical;
-
-      select {
-        background: transparent;
-        border: none;
-        color: @text-color;
-        font-size: @font-size-small;
-        cursor: pointer;
-        padding: 2px 4px;
-        border-radius: @border-radius-small;
-
-        &:hover {
-          background-color: @background-secondary;
-        }
-
-        &:focus {
-          outline: none;
-          box-shadow: 0 0 0 2px rgb(from @accent-primary r g b / 40%);
-        }
-      }
-
-      // Fix time picker dropdown z-index
-      .time-picker-wrap {
-        .time-options {
-          z-index: 200;
-        }
-      }
-    }
-  }
-
-  // ============================================
-  // Calendar Color Picker
-  // ============================================
-  .calendar-color-picker {
-    position: relative;
-    margin-left: auto;
-
-    .color-picker-trigger {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      cursor: pointer;
-      padding: 4px;
-      border-radius: @border-radius-small;
-
-      &:hover {
-        background-color: fade(@text-color-inverse, 20%);
-      }
-    }
-
-    .color-dot {
-      width: 14px;
-      height: 14px;
-      border-radius: @border-radius-small;
-      border: 1px solid fade(@black, 20%);
-    }
-
-    .color-picker-chevron {
-      font-size: 10px;
-      color: @text-color-inverse;
-      opacity: 0.8;
-    }
-
-    .color-picker-dropdown {
-      position: absolute;
-      top: 100%;
-      right: 0;
-      margin-top: 4px;
-      background: @background-primary;
-      border-radius: @border-radius-base;
-      box-shadow: @standard-shadow, @shadow-border;
-      padding: 8px;
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 6px;
-      z-index: 100;
-    }
-
-    .color-option {
-      width: 20px;
-      height: 20px;
-      border-radius: 50%;
-      cursor: pointer;
-      border: 2px solid transparent;
-      transition: transform 0.1s ease;
-
-      &:hover {
-        transform: scale(1.15);
-      }
-
-      &.selected {
-        border-color: @text-color;
-        box-shadow: inset 0 0 0 2px @background-primary;
-      }
-    }
-  }
-
-  // ============================================
-  // Calendar Selector (for new events)
-  // ============================================
-  .calendar-selector {
-    display: flex;
-    align-items: center;
-    padding: @padding-small-vertical @padding-base-horizontal;
-    border-bottom: 1px solid @border-color-divider;
-
-    .calendar-selector-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      margin-right: 8px;
-      flex-shrink: 0;
-      border: 1px solid fade(@black, 15%);
-    }
-
-    select {
-      flex: 1;
-      background: transparent;
-      border: none;
-      color: @text-color;
-      font-size: @font-size-small;
-      cursor: pointer;
-      padding: 2px 4px;
-      border-radius: @border-radius-small;
-      min-width: 0;
-
-      &:hover {
-        background-color: @background-secondary;
-      }
-
-      &:focus {
-        outline: none;
-        box-shadow: 0 0 0 2px rgb(from @accent-primary r g b / 40%);
-      }
-    }
-  }
-
-  // ============================================
-  // Location Video Input
-  // ============================================
-  .location-video-input {
-    display: flex;
-    align-items: center;
-    padding: @padding-small-vertical @padding-base-horizontal;
-    border-bottom: 1px solid @border-color-divider;
-
-    .location-input {
-      flex: 1;
-      border: none;
-      background: transparent;
-      color: @text-color;
-      font-size: @font-size-small;
-      padding: 4px 0;
-
-      &:focus:not(:focus-visible) {
-        outline: none;
-      }
-
-      &::placeholder {
-        color: @text-color-very-subtle;
-      }
-    }
-
-    .video-toggle {
-      width: 28px;
-      height: 28px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border-radius: @border-radius-small;
-      cursor: pointer;
-      color: @text-color-very-subtle;
-
-      &:hover {
-        background-color: @background-secondary;
-        color: @text-color;
-      }
-
-      &.active {
-        background-color: rgb(from @accent-primary r g b / 15%);
-        color: @accent-primary;
-      }
-
-      img {
-        width: 16px;
-        height: 16px;
-      }
-    }
-  }
-
-  // ============================================
-  // Edit Mode Title - cleaner styling
-  // ============================================
-  &.editing {
-    .title-wrapper {
-      background-color: transparent;
-      border-bottom: 1px solid @border-color-divider;
-
-      .title {
-        flex: 1;
-        border: none;
-        background: transparent;
-        color: @text-color;
-        font-size: @font-size-larger;
-        font-weight: @font-weight-medium;
-        padding: 4px 0;
-
-        &:focus:not(:focus-visible) {
-          outline: none;
-        }
-
-        &::placeholder {
-          color: @text-color-very-subtle;
-        }
-      }
-    }
-  }
-
-  // ============================================
-  // Action Links (Add Invitees, Add Notes)
-  // ============================================
-  .action-link {
-    display: block;
-    padding: @padding-small-vertical @padding-base-horizontal;
-    color: @text-color-very-subtle;
-    font-size: @font-size-small;
-    cursor: pointer;
-    border-bottom: 1px solid @border-color-divider;
-
-    &:hover {
-      color: @text-color;
-      background-color: fade(@background-secondary, 50%);
-    }
-
-    &:last-child {
-      border-bottom: none;
-    }
-  }
-
-  // ============================================
-  // Expanded sections (when action links clicked)
-  // ============================================
-  .expanded-section {
-    padding: @padding-small-vertical @padding-base-horizontal;
-    border-bottom: 1px solid @border-color-divider;
-
-    // Fix double border: remove bottom border when followed by actions
-    &:last-of-type {
-      border-bottom: none;
-    }
-
-    .section-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: @padding-small-vertical;
-
-      .section-title {
-        color: @text-color-very-subtle;
-        font-size: @font-size-small;
-      }
-
-      .section-close {
-        cursor: pointer;
-        color: @text-color-very-subtle;
-        font-size: 16px;
-        line-height: 1;
-        padding: 2px 6px;
-        border-radius: @border-radius-small;
-
-        &:hover {
-          color: @text-color;
-          background-color: @background-secondary;
-        }
-      }
-    }
-
-    textarea,
-    input[type='text']:not(.tokenizing-field-input *) {
-      width: 100%;
-      border: 1px solid @border-color-divider;
-      border-radius: @border-radius-small;
-      background: @background-primary;
-      color: @text-color;
-      font-size: @font-size-small;
-      padding: @padding-small-vertical @padding-small-horizontal;
-      resize: vertical;
-
-      &:focus {
-        outline: none;
-        border-color: @accent-primary;
-        box-shadow: 0 0 0 2px rgb(from @accent-primary r g b / 20%);
-      }
-    }
-
-    textarea {
-      min-height: 60px;
-    }
-
-    .tokenizing-field .tokenizing-field-input {
-        position: relative;
-        margin-left: 0;
-        padding-top: 0;
-        padding-bottom: 0;
-    }
-  }
-
-  // Action links should not have border when last before actions
-  .action-link:last-of-type {
-    border-bottom: none;
   }
 }
 
 .quick-event-popover {
-  width: 250px;
-}
-
-.preview-notice {
-  display: block;
-  box-sizing: border-box;
-  -webkit-print-color-adjust: exact;
-  padding: 8px 12px;
-  border-bottom: 1px solid rgb(235, 224, 204);
-  color: rgb(169, 136, 66);
-  background-color: rgb(242, 235, 222);
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-// Event Search Bar - matches ThreadSearchBar styling
-.event-search-bar {
-  position: relative;
-  order: -100;
-  overflow: visible;
-  z-index: 100;
-  width: 400px;
-  height: 23px;
-  font-weight: 400;
-  line-height: 23px;
-  background: @input-bg;
-  color: @text-color;
-  margin-top: 5px;
-  padding-left: @padding-xs-horizontal;
-  padding-right: @padding-xs-horizontal;
-  border-radius: @border-radius-base;
-  box-shadow: @shadow-border;
+  width: 260px;
   display: flex;
+  flex-direction: column;
+
+  // Inset, so the text sits 12px from the popover's edge.
+  .quick-event-popover-field {
+    .calendar-field();
+    margin: 3px 4px 0;
+    font-size: 13px;
+  }
+
+  .quick-event-popover-hint {
+    margin-top: 3px;
+    padding: 6px 12px 8px;
+    border-top: 1px solid @border-color-divider;
+    font-size: 11px;
+    line-height: 15px;
+    color: @text-color-very-subtle;
+  }
+}
+
+// The toolbar makes every item a no-drag region; the empty space beside the controls still moves the window.
+.sheet-toolbar .item-container > .header-controls {
+  -webkit-app-region: drag;
+}
+
+.header-controls {
   align-items: center;
+  align-self: stretch;
+  display: flex;
+  justify-content: flex-end;
+  // A full-width basis leaves the toolbar's two flexible spacers no free space, so the controls
+  // reach both ends. Any flex-grow ratio would still hand each spacer a sliver.
+  flex: 1 1 100%;
+  min-width: 0;
+  padding-left: @toolbar-gap;
+  color: @text-color-subtle;
+
+  // The agenda's group spans the header's height, so only its controls opt out of dragging.
+  .side-controls,
+  .agenda-controls > * {
+    -webkit-app-region: no-drag;
+  }
+  .side-controls,
+  .agenda-controls {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+
+    > :not(.event-search-bar) {
+      flex-shrink: 0;
+    }
+    gap: @toolbar-gap;
+  }
+
+  // With the agenda open, search and its toggle sit above it, so the header splits at its edge
+  // and a theme can colour each part as its column.
+  .agenda-controls {
+    margin-left: @toolbar-gap;
+  }
+  &.agenda-split {
+    .side-controls {
+      margin-right: @toolbar-gap;
+    }
+    .agenda-controls {
+      align-self: stretch;
+      flex-shrink: 0;
+      box-sizing: border-box;
+      justify-content: flex-end;
+      margin-left: 0;
+      // Over the toolbar's right gap, so this part spans the agenda column below it.
+      margin-right: -@toolbar-gap;
+      padding: 0 @toolbar-gap;
+    }
+  }
+
+  // The header centres its controls itself, so drop the toolbar's per-button offsets.
+  .btn-toolbar,
+  .btn-ghost,
+  .btn-bare {
+    margin: 0;
+  }
+
+  .btn-toolbar:focus-visible {
+    outline-width: 1px;
+  }
+
+  .nav-arrows {
+    display: flex;
+    gap: 2px;
+  }
+
+  .view-select {
+    position: relative;
+    display: flex;
+    align-items: center;
+
+    // Sized to the view it shows rather than its longest option, so "Day" leaves no gap.
+    select {
+      appearance: none;
+      field-sizing: content;
+      padding-right: 25px;
+    }
+    img.content-mask {
+      position: absolute;
+      pointer-events: none;
+      background-color: @btn-default-text-color;
+    }
+  }
+}
+
+.event-search-bar {
+  .search-bar();
+  flex: 0 1 180px;
+  min-width: 120px;
 
   &.focused {
-    box-shadow: 0 0 0 2px @accent-primary;
+    box-shadow: 0 0 0 1px @accent-primary;
   }
 
   .search-accessory {
-    width: 15px;
-    height: 15px;
-    object-fit: contain;
-    zoom: 1 !important;
     flex-shrink: 0;
 
     &.clear {
-      color: @text-color-subtle;
-      width: 21px;
-      height: 21px;
       cursor: pointer;
     }
 
@@ -550,47 +197,30 @@
   }
 
   .event-search-input {
-    flex: 1;
-    height: 100%;
-    border: none;
-    background: transparent;
-    color: @text-color;
-    outline: none;
-    padding-left: @padding-xs-horizontal;
-    padding-right: @padding-xs-horizontal;
-    font-size: inherit;
-    line-height: inherit;
-    min-width: 0;
-
-    &:focus {
-      outline: none;
-      box-shadow: none;
-      border: none;
-    }
-
-    &::placeholder {
-      color: @text-color-very-subtle;
-    }
+    .search-bar-input();
   }
 
+  // Wider than the field, which sits at the toolbar's right edge.
   .suggestions {
-    left: 0;
+    right: 0;
     top: 23px;
-    width: 100%;
+    width: 450px;
     position: absolute;
     background: @input-bg;
     border-bottom-left-radius: @border-radius-base;
     border-bottom-right-radius: @border-radius-base;
-    box-shadow: 0 0.5px 0 @btn-border-color, 0 -0.5px 0 @btn-border-color,
-      0.5px 0 0 @btn-border-color, -0.5px 0 0 @btn-border-color, 0 4px 7px @btn-border-color;
+    box-shadow: @popover-shadow;
     padding-top: @padding-small-vertical;
+    scroll-padding-top: @padding-small-vertical;
     max-height: 350px;
     overflow-y: auto;
+    // The toolbar sets a line-height as tall as its buttons, which would space out each line.
+    line-height: 1.35;
 
     .suggestion {
       display: flex;
       align-items: flex-start;
-      padding: @padding-small-vertical @padding-small-horizontal;
+      padding: 7px @padding-small-horizontal;
       cursor: pointer;
 
       &.selected {
@@ -615,7 +245,7 @@
         height: 8px;
         border-radius: 50%;
         margin-right: 8px;
-        margin-top: 4px;
+        margin-top: 6px; // centred on the title's first line
         flex-shrink: 0;
       }
 
@@ -651,12 +281,614 @@
   }
 }
 
-// The macOS 26+ toolbar is taller and uses a capsule-shaped search field.
-:where(body.platform-darwin) .event-search-bar {
-  height: @toolbar-btn-height-darwin;
-  line-height: @toolbar-btn-height-darwin;
-  margin-top: ((@toolbar-height-darwin - @toolbar-btn-height-darwin) / 2);
-  padding-left: @padding-base-horizontal;
-  padding-right: @padding-base-horizontal;
-  border-radius: (@toolbar-btn-height-darwin / 2);
+// As the thread search bar's: below the 30px field rather than over its lower edge.
+:where(body.platform-darwin) .event-search-bar .suggestions {
+  top: (@toolbar-btn-height-darwin + 4px);
+  border-radius: @border-radius-large;
+}
+
+.sidebar-calendar-panel {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+
+  // The sidebar column draws the divider, as it does for the agenda below.
+  .event-panel {
+    border-left: none;
+  }
+}
+
+.mailspring-calendar.sidebar-agenda-panel {
+  flex: 1;
+  min-height: 0;
+
+  .agenda-panel {
+    width: auto;
+    border-left: none;
+  }
+}
+
+.agenda-in-this-email {
+  flex-shrink: 0;
+  margin-top: 4px;
+  padding: 8px;
+  border-top: 1px solid @border-color-divider;
+  border-bottom: 1px solid @border-color-divider;
+  background: color-mix(in srgb, @accent-primary 10%, @background-primary);
+
+  .agenda-in-this-email-label {
+    padding-bottom: 4px;
+    font-size: 12px;
+    line-height: 16px;
+    color: fadeout(@text-color, 35%);
+  }
+}
+
+.calendar-right-panel {
+  position: relative;
+  height: 100%;
+}
+
+// The agenda under an open event keeps its layout, and so its scroll position.
+.calendar-right-panel,
+.sidebar-calendar-panel {
+  .is-covered {
+    visibility: hidden;
+  }
+}
+
+.event-panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid @border-color-divider;
+  background: @side-panel-bg;
+  font-size: 13px;
+  line-height: 18px;
+  color: @text-color;
+
+  // Focused only to keep Esc in the calendar after a field reverts.
+  &:focus {
+    outline: none;
+  }
+
+  .event-panel-header {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 8px 4px 4px;
+  }
+
+  .event-panel-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .event-panel-more,
+  .event-panel-view {
+    width: 24px;
+    height: 24px;
+    color: @text-color-very-subtle;
+
+    img.content-mask {
+      background-color: @text-color-very-subtle;
+    }
+  }
+
+  .event-panel-body {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .event-panel-title {
+    padding: 6px 14px 12px;
+    border-bottom: 1px solid @border-color-divider;
+    font-size: 16px;
+    line-height: 21px;
+    overflow-wrap: anywhere;
+  }
+
+  .event-panel-section {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 14px;
+    border-bottom: 1px solid @border-color-divider;
+
+    &:last-child {
+      border-bottom: none;
+    }
+  }
+
+  .event-panel-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 26px;
+
+    &.indented {
+      padding-left: 26px;
+    }
+
+    &.top {
+      align-items: flex-start;
+
+      > .event-panel-icon {
+        margin-top: 5px;
+      }
+    }
+  }
+
+  // Times and dates hover on their value alone.
+  .editable:hover,
+  .event-panel-invitee-add .tokenizing-field-input:hover,
+  .time-picker-wrap input:hover,
+  .date-picker .day-text:hover {
+    .field-hover();
+  }
+
+  // Times and dates break between their parts, rather than clipping, in a narrow panel.
+  .event-panel-wrap {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 10px;
+
+    > * {
+      white-space: nowrap;
+    }
+  }
+
+  .event-panel-icon {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: @text-color-very-subtle;
+  }
+
+  .event-panel-subtle {
+    font-size: 12px;
+    line-height: 16px;
+    color: fadeout(@text-color, 35%);
+  }
+
+  .event-panel-invitees {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  // Under the guests, at their names' indent, as small as the summary line.
+  .event-panel-invitees-toggle {
+    align-self: flex-start;
+    margin: 2px 0 0 26px;
+    padding: 2px 0;
+    font: inherit;
+    font-size: 12px;
+    line-height: 16px;
+    color: fadeout(@text-color, 35%);
+
+    &:hover {
+      color: @text-color;
+    }
+  }
+
+  .event-panel-invitee-count {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 0;
+  }
+
+  // Each guest's dot sits in the icon column, so names line up with the other rows' text.
+  .event-panel-invitee {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 4px 0;
+    .attendee-status-colors();
+    .attendee-status-dot();
+
+    > .event-panel-icon {
+      margin-top: 1px;
+    }
+  }
+
+  .event-panel-invitee-body {
+    flex: 1;
+    min-width: 0;
+
+    .answer-section {
+      margin-top: 4px;
+    }
+  }
+
+  .event-panel-invitee-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .event-panel-invitee-name {
+    flex: 1;
+
+    > div {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  .event-panel-invitee.removed .event-panel-invitee-name {
+    text-decoration: line-through;
+    color: @text-color-very-subtle;
+  }
+
+  .event-panel-invitee-remove,
+  .event-panel-alert-remove {
+    width: 18px;
+    height: 18px;
+    color: @text-color-very-subtle;
+    visibility: hidden;
+  }
+
+  // Only the remove button shows: the row itself does nothing on click, so it takes no fill.
+  .event-panel-invitee.removable:hover,
+  .event-panel-invitee.removable:focus-within {
+    .event-panel-invitee-remove {
+      visibility: visible;
+    }
+  }
+
+  .event-panel-alert:hover,
+  .event-panel-alert:focus-within {
+    .event-panel-alert-remove {
+      visibility: visible;
+    }
+  }
+
+  .event-panel-alert-add {
+    .attendee-status-dot();
+
+    .attendee-status {
+      color: @text-color-very-subtle;
+    }
+  }
+
+  .time-picker-wrap.alert-selector {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+
+    input {
+      width: 100%;
+    }
+  }
+
+  .event-panel-invitee-answer {
+    width: 18px;
+    height: 18px;
+    color: fadeout(@text-color, 35%);
+
+    &:hover,
+    &[aria-expanded='true'] {
+      color: @text-color;
+    }
+  }
+
+  .event-panel-invitee-add {
+    .attendee-status {
+      color: @text-color-very-subtle;
+    }
+
+    .event-attendees-hint {
+      font-size: 12px;
+      line-height: 16px;
+      color: fadeout(@text-color, 35%);
+    }
+
+    .event-panel-invitee-input {
+      flex: 1;
+      min-width: 0;
+    }
+
+    // Without the token field's own label indent and padding, to sit like a guest's name.
+    .tokenizing-field-input {
+      position: relative;
+      display: flex;
+      align-items: center;
+      margin: 0;
+      padding: 0;
+
+      &:has(.clear-button) {
+        padding-right: 22px;
+      }
+
+      input {
+        flex: 1;
+        min-width: 0;
+        height: auto;
+      }
+
+      .clear-button {
+        position: absolute;
+        top: 50%;
+        right: 0;
+        width: 18px;
+        height: 18px;
+        transform: translateY(-50%);
+        color: @text-color;
+        opacity: 0.5;
+
+        &:hover {
+          opacity: 1;
+        }
+      }
+    }
+
+    .placeholder {
+      left: 0;
+      color: @text-color-very-subtle;
+    }
+  }
+
+  .event-panel-invitee-name,
+  .event-panel-location {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  // The rest of the row, so the hover stops short of the icon only.
+  .event-panel-location {
+    flex: 1;
+  }
+
+  .event-panel-notes {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+
+  // Fields read as text until they're focused, as on the design.
+  .event-panel-title input,
+  input.event-panel-location,
+  textarea.event-panel-notes,
+  .event-panel-invitee-add input,
+  .time-picker-wrap input,
+  select {
+    .field-text();
+  }
+
+  .event-panel-title input {
+    width: 100%;
+    height: auto;
+  }
+
+  input.event-panel-location,
+  textarea.event-panel-notes {
+    width: 100%;
+  }
+
+  textarea.event-panel-notes {
+    display: block;
+    resize: none;
+    overflow: hidden;
+  }
+
+  .event-panel-conflict {
+    align-items: flex-start;
+    min-height: 0;
+    padding: 2px 0 4px;
+    font-size: 12px;
+    line-height: 16px;
+    color: @color-error;
+
+    .event-panel-icon {
+      margin-top: 1px;
+      color: @color-error;
+    }
+  }
+
+  .date-picker .day-text {
+    &,
+    &:hover,
+    &.focused {
+      color: inherit;
+    }
+  }
+
+  // As tall as its six weeks, so the padding holds at the bottom too.
+  .date-picker .mini-month-view {
+    box-sizing: border-box;
+    height: auto;
+    min-height: 0;
+    padding: 6px;
+    border-radius: 8px;
+  }
+
+  // As the time lists: under the field with a gap. DatePicker keeps it inside the panel.
+  .date-picker .mini-month-view-wrap {
+    top: calc(100% + 8px);
+    height: auto;
+  }
+
+  .time-picker-wrap {
+    width: auto;
+
+    input {
+      width: auto;
+      field-sizing: content;
+    }
+  }
+
+  .event-panel-card {
+    flex-shrink: 0;
+    margin: 0 10px 10px;
+    padding: 10px 12px;
+    border: 1px solid @border-color-divider;
+    border-radius: 8px;
+    background: @background-secondary;
+  }
+
+  // The inner div holds no padding, which would keep the row from closing.
+  .event-panel-collapse {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows 0.2s ease, opacity 0.2s ease;
+
+    > div {
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    // The section is its wrapper's only child, but sections still follow it.
+    .event-panel-section:last-child {
+      border-bottom: 1px solid @border-color-divider;
+    }
+
+    &.collapsed {
+      grid-template-rows: 0fr;
+      opacity: 0;
+    }
+  }
+
+  .event-panel-answer {
+    gap: 8px;
+    background: color-mix(in srgb, @accent-primary 10%, @background-primary);
+  }
+
+  .event-panel-hidden-calendar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .event-panel-change {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  // The icon sits level with the first line, the new value.
+  .event-panel-change-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    line-height: 18px;
+
+    > .event-panel-icon {
+      height: 18px;
+    }
+  }
+
+  .event-panel-change-values {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+
+    > * {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    > s {
+      color: @text-color-very-subtle;
+    }
+  }
+
+  .event-panel-change-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+
+    &.stacked {
+      flex-direction: column;
+    }
+  }
+
+  .event-panel-proposal-comment {
+    display: block;
+    width: 100%;
+    height: 62px;
+    padding: 6px 8px;
+    box-sizing: border-box;
+    border: 1px solid @border-color-divider;
+    border-radius: 6px;
+    background: @background-primary;
+    outline: none;
+    resize: none;
+    font: inherit;
+    color: inherit;
+
+    &:focus {
+      border-color: @accent-primary;
+    }
+  }
+
+  // Someone's own words, so it reads as text rather than as subtext.
+  .event-panel-proposed-comment {
+    padding-left: 8px;
+    border-left: 3px solid color-mix(in srgb, @accent-primary 28%, @background-primary);
+  }
+
+  // 2px from the time row, against the section's usual gap.
+  .event-panel-proposal-hint {
+    margin-bottom: -2px;
+  }
+
+  .event-panel-calendar-swatch {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+  }
+}
+
+.calendar-grid-area {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  position: relative;
+}
+
+.scroll-back-pill {
+  position: absolute;
+  margin-top: 8px;
+  transform: translateX(-50%);
+  z-index: 2;
+  max-width: 220px;
+  height: 28px;
+  padding: 0 12px 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: color-mix(in srgb, @accent-primary 12%, @background-primary);
+  border: 1px solid color-mix(in srgb, @accent-primary 25%, @background-primary);
+  border-radius: 14px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+  font: inherit;
+  font-size: 13px;
+  color: @accent-primary;
+
+  svg {
+    flex-shrink: 0;
+  }
+
+  .scroll-back-pill-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }

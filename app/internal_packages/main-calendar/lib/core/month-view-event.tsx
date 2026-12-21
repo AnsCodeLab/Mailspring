@@ -1,22 +1,39 @@
 import React from 'react';
 import ReactDOM from 'react-dom';
 import classnames from 'classnames';
-import { EventOccurrence, occurrenceStartUnix, occurrenceEndUnix } from './calendar-data-source';
-import { calcEventColors } from './calendar-helpers';
-import { RecurringIcon } from './calendar-icons';
+import { isRTL } from 'mailspring-exports';
+import { withSmallMeridiem } from 'mailspring-component-kit';
+import {
+  EventOccurrence,
+  isOffCalendar,
+  eventAppearance,
+  isTimed,
+  occurrenceStartUnix,
+  occurrenceEndUnix,
+} from './calendar-data-source';
+import { BarEndTime, BarStartTime, calcEventColors, formatEventTooltip } from './calendar-helpers';
 import { HitZone } from './calendar-drag-types';
-import { detectHitZone, canMoveEvent, formatDragPreviewTime } from './calendar-drag-utils';
+import { detectHitZone, canAttemptMove, formatDragPreviewTime } from './calendar-drag-utils';
+
+function spansDays(event: EventOccurrence) {
+  return event.endDate > event.startDate;
+}
 
 interface MonthViewEventProps {
   event: EventOccurrence;
   selected: boolean;
   focused: boolean;
+  continuesBefore?: boolean;
+  continuesAfter?: boolean;
+  /** Only the first bar is a Tab stop and announces focus, so an event across two rows opens once. */
+  isFirstBar?: boolean;
   isDragging?: boolean;
   edgeZoneSize?: number;
   /** Whether the calendar containing this event is read-only */
   isCalendarReadOnly?: boolean;
   onClick: (e: React.MouseEvent<any>, event: EventOccurrence) => void;
   onDoubleClick: (event: EventOccurrence) => void;
+  onContextMenu?: (event: EventOccurrence) => void;
   onFocused: (event: EventOccurrence) => void;
   onDragStart?: (event: EventOccurrence, mouseEvent: React.MouseEvent, hitZone: HitZone) => void;
 }
@@ -32,6 +49,9 @@ export class MonthViewEvent extends React.Component<MonthViewEventProps, MonthVi
     isDragging: false,
     edgeZoneSize: 12,
     isCalendarReadOnly: false,
+    continuesBefore: false,
+    continuesAfter: false,
+    isFirstBar: true,
   };
 
   state: MonthViewEventState = {
@@ -39,29 +59,76 @@ export class MonthViewEvent extends React.Component<MonthViewEventProps, MonthVi
   };
 
   componentDidMount() {
-    this._scrollFocusedEventIntoView();
+    this._revealOnFocusGained(false);
+    this._takeFocusIfSelected();
   }
 
-  componentDidUpdate() {
-    this._scrollFocusedEventIntoView();
+  componentDidUpdate(prevProps: MonthViewEventProps) {
+    this._revealOnFocusGained(prevProps.focused);
+    if (prevProps.selected) {
+      cancelAnimationFrame(this._refocusFrame);
+      this._refocusFrame = requestAnimationFrame(() => this._takeFocusIfSelected());
+    } else {
+      this._takeFocusIfSelected();
+    }
   }
 
-  _scrollFocusedEventIntoView() {
-    const { focused, event, onFocused } = this.props;
-    if (!focused) {
+  componentWillUnmount() {
+    cancelAnimationFrame(this._refocusFrame);
+  }
+
+  _refocusFrame = 0;
+
+  // See CalendarEvent._takeFocusIfSelected.
+  _takeFocusIfSelected() {
+    if (
+      !this.props.selected ||
+      !this.props.isFirstBar ||
+      document.activeElement !== document.body
+    ) {
+      return;
+    }
+    (ReactDOM.findDOMNode(this) as HTMLElement | null)?.focus({ preventScroll: true });
+  }
+
+  // Announce focus only as it arrives: onFocused opens the card and the reveal scrolls to it, so
+  // doing both on every update reopens the card and jumps the grid on any re-render.
+  _revealOnFocusGained(wasFocused: boolean) {
+    const { focused, event, onFocused, isFirstBar } = this.props;
+    if (!focused || wasFocused || !isFirstBar) {
       return;
     }
     const eventNode = ReactDOM.findDOMNode(this);
     if (!eventNode) {
       return;
     }
-    (eventNode as any).scrollIntoViewIfNeeded?.(true);
+    // centerIfNeeded false: scroll the minimum distance to reveal it, not to the middle.
+    (eventNode as any).scrollIntoViewIfNeeded?.(false);
     onFocused(event);
   }
+
+  // See CalendarEvent._pressing.
+  _pressing = false;
+
+  _onFocus = () => {
+    if (!this._pressing && !this.props.selected) this.props.onFocused(this.props.event);
+  };
+
+  _onBlur = () => {
+    this._pressing = false;
+  };
 
   _onClick = (e: React.MouseEvent<HTMLDivElement>) => {
     e.stopPropagation();
     this.props.onClick(e, this.props.event);
+  };
+
+  _onContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (this.props.onContextMenu) {
+      this.props.onContextMenu(this.props.event);
+    }
   };
 
   _onDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -73,12 +140,8 @@ export class MonthViewEvent extends React.Component<MonthViewEventProps, MonthVi
    * Check if this event can be dragged
    */
   _canDrag(): boolean {
-    // Drag preview events are not interactive
-    if (this.props.event.isDragPreview) {
-      return false;
-    }
     return (
-      canMoveEvent(this.props.event, this.props.isCalendarReadOnly) && !!this.props.onDragStart
+      canAttemptMove(this.props.event, this.props.isCalendarReadOnly) && !!this.props.onDragStart
     );
   }
 
@@ -91,13 +154,24 @@ export class MonthViewEvent extends React.Component<MonthViewEventProps, MonthVi
     }
 
     const bounds = e.currentTarget.getBoundingClientRect();
-    const hitZone = detectHitZone(
+    let hitZone = detectHitZone(
       e.clientX,
       e.clientY,
       bounds,
       this.props.edgeZoneSize,
       'horizontal'
     );
+    // detectHitZone reads physical edges, and in RTL a row starts on the right.
+    const { continuesBefore, continuesAfter } = this.props;
+    const [leftIsCut, rightIsCut] = isRTL
+      ? [continuesAfter, continuesBefore]
+      : [continuesBefore, continuesAfter];
+    if (
+      (hitZone.mode === 'resize-start' && leftIsCut) ||
+      (hitZone.mode === 'resize-end' && rightIsCut)
+    ) {
+      hitZone = { mode: 'move', cursor: 'grab' };
+    }
 
     // Only update state if hit zone changed
     if (!this.state.hitZone || this.state.hitZone.mode !== hitZone.mode) {
@@ -118,6 +192,7 @@ export class MonthViewEvent extends React.Component<MonthViewEventProps, MonthVi
    * Initiate drag on mouse down
    */
   _onMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    this._pressing = true;
     if (!this._canDrag() || !this.state.hitZone) {
       return;
     }
@@ -127,8 +202,10 @@ export class MonthViewEvent extends React.Component<MonthViewEventProps, MonthVi
       return;
     }
 
-    // Prevent text selection during drag
+    // Prevent text selection during drag. That also stops the browser focusing the event, so take
+    // focus here; preventScroll keeps a half-hidden event under the pointer for the drag.
     e.preventDefault();
+    e.currentTarget.focus({ preventScroll: true });
     // Note: Don't call stopPropagation() - the event needs to bubble to
     // CalendarEventContainer so it can track _mouseIsDown state
 
@@ -151,26 +228,37 @@ export class MonthViewEvent extends React.Component<MonthViewEventProps, MonthVi
     return 'default';
   }
 
+  // One-day timed chips go bare; all-day chips and anything spanning days keep the tint so they
+  // read as a bar. Selection fills either through CSS.
+  _backgroundColor(tint: string) {
+    const { event } = this.props;
+    if (eventAppearance(event) === 'awaiting-response') return 'transparent';
+    return event.isAllDay || spansDays(event) ? tint : 'transparent';
+  }
+
   render() {
-    const { event, selected, isDragging } = this.props;
+    const { event, selected, isDragging, continuesBefore, continuesAfter } = this.props;
     const colors = calcEventColors(event.calendarId);
 
-    const className = classnames('month-view-event', {
+    const className = classnames('month-view-event', eventAppearance(event), {
       selected: selected,
       'is-all-day': event.isAllDay,
-      pending: event.isPending,
       dragging: isDragging,
       draggable: this._canDrag(),
       'drag-preview': event.isDragPreview,
+      'continues-before': continuesBefore,
+      'continues-after': continuesAfter,
     });
 
     const style: React.CSSProperties & {
       '--event-band-color'?: string;
       '--event-text-color'?: string;
+      '--event-selected-text-color'?: string;
     } = {
-      backgroundColor: event.isPending ? 'rgba(128, 128, 128, 0.15)' : colors.background,
+      backgroundColor: this._backgroundColor(colors.background),
       '--event-band-color': colors.band,
       '--event-text-color': colors.text,
+      '--event-selected-text-color': colors.selectedText,
       cursor: this._getCursorStyle(),
     };
 
@@ -184,27 +272,32 @@ export class MonthViewEvent extends React.Component<MonthViewEventProps, MonthVi
       return (
         <div className={className} style={style}>
           <span className="month-view-event-title">{event.title}</span>
-          <span className="drag-preview-time-tooltip">{timeString}</span>
+          <span className="drag-preview-time-tooltip">{withSmallMeridiem(timeString)}</span>
         </div>
       );
     }
 
     return (
       <div
-        id={event.id}
+        id={this.props.isFirstBar ? event.id : undefined}
         className={className}
         style={style}
+        title={formatEventTooltip(event)}
         onClick={this._onClick}
         onDoubleClick={this._onDoubleClick}
+        onContextMenu={this._onContextMenu}
         onMouseMove={this._onMouseMove}
         onMouseLeave={this._onMouseLeave}
         onMouseDown={this._onMouseDown}
-        tabIndex={0}
+        onFocus={this._onFocus}
+        onBlur={this._onBlur}
+        tabIndex={this.props.isFirstBar ? 0 : -1}
       >
-        <span className="month-view-event-title">{event.title}</span>
-        {event.isRecurring && !event.isCancelled && !event.isException && (
-          <RecurringIcon size={9} />
-        )}
+        <span className="month-view-event-title">
+          {!continuesBefore && isTimed(event) && <BarStartTime event={event} />}
+          {isOffCalendar(event) ? <s>{event.title}</s> : event.title}
+        </span>
+        {!continuesAfter && isTimed(event) && spansDays(event) && <BarEndTime event={event} />}
       </div>
     );
   }

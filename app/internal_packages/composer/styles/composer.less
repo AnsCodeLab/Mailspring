@@ -41,6 +41,13 @@
     div[contenteditable] {
       -webkit-user-modify: read-write !important;
     }
+
+    // Slate's zero-width placeholder does not always give an empty block a line box,
+    // notably in the inline reply composer. Keep model-level blank lines visible just
+    // as they will be after the HTML serializer turns these blocks into <br> elements.
+    .empty-composer-block {
+      min-height: 1.4em;
+    }
   }
 }
 
@@ -438,13 +445,20 @@ body.platform-win32 {
       padding: 0 8px;
       white-space: nowrap;
 
+      // Icons are either masked images or inline SVGs drawn in currentColor.
       img.content-mask {
         background-color: rgb(from color-mix(in srgb, @btn-default-text-color 88%, @component-active-color) r g b / 70%);
+      }
+      svg {
+        color: rgb(from color-mix(in srgb, @btn-default-text-color 88%, @component-active-color) r g b / 70%);
       }
 
       &:hover {
         img.content-mask {
           background-color: rgb(from color-mix(in srgb, @btn-default-text-color 88%, @component-active-color) r g b / 95%);
+        }
+        svg {
+          color: rgb(from color-mix(in srgb, @btn-default-text-color 88%, @component-active-color) r g b / 95%);
         }
       }
 
@@ -453,6 +467,9 @@ body.platform-win32 {
 
         img.content-mask {
           background-color: @component-active-color;
+        }
+        svg {
+          color: @component-active-color;
         }
       }
     }
@@ -941,7 +958,7 @@ body.platform-win32 {
   z-index: 3;
   padding: 4px;
   background: @background-primary;
-  box-shadow: @standard-shadow;
+  box-shadow: @popover-shadow;
   min-width: 140px;
 
   .btn.btn-icon {
@@ -992,12 +1009,6 @@ body.platform-win32 {
 
   .emoji-finder-container {
     height: 232px;
-
-    .scrollbar-track {
-      background: transparent;
-      border-left: none;
-      width: 10px;
-    }
 
     .emoji-search-container {
       padding: @padding-base-vertical * 1.5 @padding-base-horizontal 0;

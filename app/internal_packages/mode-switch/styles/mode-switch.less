@@ -1,11 +1,11 @@
 @import 'ui-variables';
 
-.btn-toolbar.mode-toggle {
+.mode-toggle {
   z-index: 1000;
   position: relative;
-}
-.btn-toolbar.mode-toggle.mode-false {
-  img.content-mask {
-    background-color: @component-active-color;
+  margin-left: 8px;
+  // Stays mounted while hidden: its tutorial tip needs a node to attach to.
+  &[hidden] {
+    display: none;
   }
 }

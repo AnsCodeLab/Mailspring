@@ -1,6 +1,7 @@
 export * from '../components/menu';
 export * from '../components/drop-zone';
 export * from '../components/spinner';
+export * from '../components/loading-spinner';
 export * from '../components/contact-profile-photo';
 export const Switch: typeof import('../components/switch').default;
 export const FixedPopover: typeof import('../components/fixed-popover').default;
@@ -12,6 +13,10 @@ export const OpenIdentityPageButton: typeof import('../components/open-identity-
 export * from '../components/flexbox';
 
 export * from '../components/retina-img';
+export { NavRailItem, NavRailSection } from '../components/nav-rail';
+export { LocalModelSettings, onUseSystemModel } from '../components/local-model-settings';
+export { setAIEnabled } from '../components/ai-enabled-switch';
+export { EnableAIPrompt } from '../components/enable-ai-prompt';
 export const SwipeContainer: typeof import('../components/swipe-container').default;
 export const FluxContainer: typeof import('../components/flux-container').default;
 export const FocusContainer: typeof import('../components/focus-container').default;
@@ -33,17 +38,38 @@ export * from '../components/tokenizing-text-field';
 export const ParticipantsTextField: typeof import('../components/participants-text-field').default;
 export const MultiselectToolbar: typeof import('../components/multiselect-toolbar').default;
 export * from '../components/injected-component-set';
+export const InjectedComponentErrorBoundary: typeof import('../components/injected-component-error-boundary').default;
 export const MetadataComposerToggleButton: typeof import('../components/metadata-composer-toggle-button').default;
 export * from '../components/config-prop-container';
 export * from '../components/disclosure-triangle';
-export const EditableList: typeof import('../components/editable-list').default;
 export const DropdownMenu: typeof import('../components/dropdown-menu').default;
 export const OutlineViewItem: typeof import('../components/outline-view-item').default;
 export * from '../components/outline-view';
+export * from '../components/draggable-rows';
 export const DateInput: typeof import('../components/date-input').default;
 export * from '../components/mini-month-view';
+export * from '../components/snap-scroller';
+export * as SVGIcons from '../components/svg-icons';
 export * from '../components/date-picker';
 export const TimePicker: typeof import('../components/time-picker').default;
+export const withSmallMeridiem: typeof import('../components/small-meridiem').default;
+export const ProposeTimePopover: typeof import('../components/propose-time-popover').ProposeTimePopover;
+export const AnswerSection: typeof import('../components/answer-section').AnswerSection;
+export const rsvpActions: typeof import('../components/answer-section').rsvpActions;
+export * from '../components/text-field';
+export const TextSelect: typeof import('../components/text-select').TextSelect;
+export const ColorPicker: typeof import('../components/color-picker').ColorPicker;
+export const SettingsGroup: typeof import('../components/settings-group').SettingsGroup;
+export const SettingsRow: typeof import('../components/settings-group').SettingsRow;
+export const SettingsLinkRow: typeof import('../components/settings-group').SettingsLinkRow;
+export const SettingsAddRow: typeof import('../components/settings-group').SettingsAddRow;
+export const SettingsPageHeading: typeof import('../components/settings-group').SettingsPageHeading;
+export const SettingsBackLink: typeof import('../components/settings-group').SettingsBackLink;
+export const SettingsNotice: typeof import('../components/settings-group').SettingsNotice;
+export const SettingsCallout: typeof import('../components/settings-group').SettingsCallout;
+export const SettingsListPage: typeof import('../components/settings-group').SettingsListPage;
+export const SettingsRemoveButton: typeof import('../components/settings-group').SettingsRemoveButton;
+export const Tag: typeof import('../components/tag').Tag;
 export const Table: typeof import('../components/table/table').default;
 export const TableRow: typeof import('../components/table/table').TableRow;
 export const TableCell: typeof import('../components/table/table').TableCell;
@@ -56,6 +82,8 @@ export * from '../components/lazy-rendered-list';
 export * from '../components/attachment-items';
 export const CodeSnippet: typeof import('../components/code-snippet').default;
 export const CopyButton: typeof import('../components/copy-button').default;
+export const NewItemButton: typeof import('../components/new-item-button').default;
+export * from '../components/panel-back-button';
 
 export * from '../components/composer-editor/composer-editor';
 export * from '../components/composer-editor/composer-editor-plaintext';
@@ -71,6 +99,7 @@ export const MailLabelSet: typeof import('../components/mail-label-set').default
 export const MailImportantIcon: typeof import('../components/mail-important-icon').default;
 
 export const ScenarioEditor: typeof import('../components/scenario-editor').default;
+export const valueWarnings: typeof import('../components/scenario-editor').valueWarnings;
 
 // Higher order components
 export const ListensToObservable: typeof import('../components/decorators/listens-to-observable').default;

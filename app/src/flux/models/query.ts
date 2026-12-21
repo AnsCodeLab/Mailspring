@@ -147,9 +147,11 @@ export default class ModelQuery<T extends Model | Model[]> {
     return this;
   }
 
-  search(query: string) {
+  // The full-text match is capped at `matchLimit` rows (null for none) before the query's own
+  // conditions and ordering apply.
+  search(query: string, { matchLimit = 1000 }: { matchLimit?: number | null } = {}) {
     this._assertNotFinalized();
-    this._matchers.push(new Matcher.Search(query));
+    this._matchers.push(new Matcher.Search(query, matchLimit));
     return this;
   }
 
@@ -543,6 +545,15 @@ export default class ModelQuery<T extends Model | Model[]> {
     };
     traverse(this._matchers);
     return all;
+  }
+
+  // False when a matcher can only be checked by running the query, like full-text search.
+  matchersCanEvaluate() {
+    return this.matchersFlattened().every((m) => m.canEvaluate());
+  }
+
+  matchersMayHaveStoppedMatching<M extends Model>(previous: M, updated: M) {
+    return this.matchersFlattened().some((m) => m.mayHaveStoppedMatching(previous, updated));
   }
 
   matcherValueForModelKey(key: string) {

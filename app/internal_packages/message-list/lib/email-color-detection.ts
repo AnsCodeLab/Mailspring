@@ -1,3 +1,8 @@
+// Also loaded by file path, outside the module system: app/src/browser/view-sessions.ts
+// (emailColorsScript) serves this file to Views as `_runtime/email-colors.js`, and
+// views/runtime/mailspring-view.js calls `prepareEmailColors`, `hasMostlyLightText` and
+// `backgroundColorBehind` off `window.MailspringEmailColors`. Keep it import-free DOM code, and update both if it
+// moves or those exports are renamed.
 type RGBA = [number, number, number, number];
 
 // Parses the `rgb(r, g, b)` / `rgba(r, g, b, a)` forms Chrome uses for computed
@@ -56,11 +61,12 @@ function isNearBlack([r, g, b]: RGBA): boolean {
   return r <= 32 && g <= 32 && b <= 32;
 }
 
-function hasOwnText(el: Element): boolean {
+function ownTextLength(el: Element): number {
+  let length = 0;
   for (const node of Array.from(el.childNodes)) {
-    if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) return true;
+    if (node.nodeType === Node.TEXT_NODE) length += node.textContent.trim().length;
   }
-  return false;
+  return length;
 }
 
 // Backgrounds on inline elements are ignored so a highlighted word or styled
@@ -69,6 +75,60 @@ function paintsOwnBackground(elements: HTMLElement[], win: Window): boolean {
   for (const el of elements) {
     const style = win.getComputedStyle(el);
     if (style.display === 'none' || style.display.startsWith('inline')) continue;
+    if (style.backgroundImage !== 'none') return true;
+    const bg = parseComputedColor(style.backgroundColor);
+    if (!bg || bg[3] > 0) return true;
+  }
+  return false;
+}
+
+// Dark-mode blocks that only swap a logo (`.logo-dark { display: block }`) leave a
+// light email light, so only color and background declarations count.
+function setsColors(rules: CSSRuleList): boolean {
+  for (const rule of Array.from(rules)) {
+    const style = (rule as CSSStyleRule).style;
+    if (style && (style.color || style.backgroundColor || style.backgroundImage)) return true;
+    if ('cssRules' in rule && setsColors((rule as CSSGroupingRule).cssRules)) return true;
+  }
+  return false;
+}
+
+// Media rules have both `media` and `cssRules`; other grouping rules (@supports,
+// @layer) only `cssRules`. Duck-typed because the email's rule classes belong to
+// the iframe's realm, so `instanceof CSSMediaRule` fails.
+function hasActiveDarkModeRule(rules: CSSRuleList, win: Window): boolean {
+  for (const rule of Array.from(rules)) {
+    if (!('cssRules' in rule)) continue;
+    if ('media' in rule) {
+      const { media, cssRules } = rule as CSSMediaRule;
+      if (
+        /prefers-color-scheme\s*:\s*dark/i.test(media.mediaText) &&
+        win.matchMedia(media.mediaText).matches &&
+        setsColors(cssRules)
+      ) {
+        return true;
+      }
+    }
+    if (hasActiveDarkModeRule((rule as CSSGroupingRule).cssRules, win)) return true;
+  }
+  return false;
+}
+
+// True when the email's own stylesheets restyle it for dark mode and those rules
+// currently apply, eg. Google Calendar invitations.
+export function adaptsToDarkMode(wrapper: HTMLElement): boolean {
+  const win = wrapper.ownerDocument.defaultView;
+  if (!win) return false;
+  for (const style of Array.from(wrapper.querySelectorAll('style'))) {
+    if (style.sheet && hasActiveDarkModeRule(style.sheet.cssRules, win)) return true;
+  }
+  return false;
+}
+
+// Black text on a highlight or a box the sender painted is legible as is.
+function sitsOnPaintedBackground(el: HTMLElement, wrapper: HTMLElement, win: Window): boolean {
+  for (let node: HTMLElement | null = el; node && node !== wrapper; node = node.parentElement) {
+    const style = win.getComputedStyle(node);
     if (style.backgroundImage !== 'none') return true;
     const bg = parseComputedColor(style.backgroundColor);
     if (!bg || bg[3] > 0) return true;
@@ -91,35 +151,63 @@ function paintsOwnBackground(elements: HTMLElement[], win: Window): boolean {
 // nearly every email colors its links and the stylesheet already restyles them
 // for the theme. Fully transparent text is ignored because marketing emails use
 // it for hidden preheaders.
+//
+// Emails whose own `prefers-color-scheme: dark` rules are active always stay
+// transparent and keep their colors: a white page would put their light dark-mode
+// text on white. Near-black text they didn't restyle is still rewritten.
 export function prepareEmailColors(wrapper: HTMLElement, behind: RGBA): boolean {
   const win = wrapper.ownerDocument.defaultView;
   if (!win) return false;
+  const adapts = adaptsToDarkMode(wrapper);
 
   const elements = Array.from(wrapper.querySelectorAll<HTMLElement>('*'));
-  if (paintsOwnBackground(elements, win)) return true;
+  if (!adapts && paintsOwnBackground(elements, win)) return true;
 
   const defaultColor = win.getComputedStyle(wrapper).color;
   const nearBlackElements: HTMLElement[] = [];
 
   for (const el of elements) {
-    if (!hasOwnText(el) || el.closest('a')) continue;
+    if (!ownTextLength(el) || el.closest('a')) continue;
     const style = win.getComputedStyle(el);
     if (style.display === 'none') continue;
 
     const color = parseComputedColor(style.color);
-    if (!color) return true;
-    if (color[3] === 0) continue;
-    if (isNearBlack(color)) {
-      nearBlackElements.push(el);
+    if (color && color[3] === 0) continue;
+    if (color && isNearBlack(color)) {
+      if (!sitsOnPaintedBackground(el, wrapper, win)) nearBlackElements.push(el);
       continue;
     }
-    if (contrastRatio(color, behind) < MIN_LEGIBLE_CONTRAST) return true;
+    if (adapts) continue;
+    if (!color || contrastRatio(color, behind) < MIN_LEGIBLE_CONTRAST) return true;
   }
 
   // Only rewrite once we know the email stays transparent: on a white page the
   // sender's black is correct.
   for (const el of nearBlackElements) {
-    el.style.color = defaultColor;
+    el.style.color = `var(--email-text-color, ${defaultColor})`;
   }
   return false;
+}
+
+// The luminance of #aaa. Secondary gray text on a white page stays below it; text set
+// for a dark page (white, #ccc, #ddd) is above it.
+const LIGHT_TEXT_LUMINANCE = 0.4;
+
+// True when most of the email's visible text, by character count, is light: it was
+// designed for a dark page (eg. Netflix and OpenTable newsletters), so inverting it for
+// a dark theme would turn it light.
+export function hasMostlyLightText(wrapper: HTMLElement): boolean {
+  const win = wrapper.ownerDocument.defaultView;
+  if (!win) return false;
+  let light = 0;
+  let dark = 0;
+  for (const el of Array.from(wrapper.querySelectorAll<HTMLElement>('*'))) {
+    const length = ownTextLength(el);
+    if (!length || !el.getClientRects().length) continue;
+    const color = parseComputedColor(win.getComputedStyle(el).color);
+    if (!color || color[3] === 0) continue;
+    if (relativeLuminance(color) >= LIGHT_TEXT_LUMINANCE) light += length;
+    else dark += length;
+  }
+  return light > dark;
 }

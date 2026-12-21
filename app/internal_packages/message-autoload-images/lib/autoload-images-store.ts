@@ -42,11 +42,9 @@ class AutoloadImagesStore extends MailspringStore {
 
   shouldBlockImagesIn = (message: Message) => {
     const spam = CategoryStore.getSpamCategory(message.accountId);
-    const spamFolderId = spam ? spam.id : undefined;
-    // A message can arrive before its folder is resolved; it is not known to be in spam.
-    const isInSpam = spamFolderId !== undefined && message.folder?.id === spamFolderId;
+    const inSpam = !!spam && message.folderIds().includes(spam.id);
 
-    if (AppEnv.config.get('core.reading.autoloadImages') && !isInSpam) {
+    if (AppEnv.config.get('core.reading.autoloadImages') && !inSpam) {
       return false;
     }
     if (this._whitelistEmails[Utils.toEquivalentEmailForm(message.fromContact().email)]) {

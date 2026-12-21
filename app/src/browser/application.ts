@@ -1,6 +1,6 @@
 /* eslint global-require: "off" */
 
-import '../safe-shell';
+import { OpenExternalChannel } from '../safe-shell';
 import {
   BrowserWindow,
   ClipboardItem,
@@ -10,6 +10,7 @@ import {
   ipcMain,
   dialog,
   nativeImage,
+  powerMonitor,
   shell,
 } from 'electron';
 
@@ -28,18 +29,48 @@ import AutoUpdateManager from './autoupdate-manager';
 import SystemAccentWatcher from './system-accent-watcher';
 import SystemTrayManager from './system-tray-manager';
 import { DefaultClientHelper } from '../default-client-helper';
+import { developerToolsAvailable } from '../developer-tools';
 import MailspringProtocolHandler from './mailspring-protocol-handler';
 import ConfigPersistenceManager from './config-persistence-manager';
 import moveToApplications from './move-to-applications';
 import { MailsyncProcess } from '../mailsync-process';
 import Config from '../config';
 import { registerQuickpreviewIPCHandlers } from './quickpreview-ipc';
+import { inlineStyles } from './inline-styles';
+import { registerLocalAIIPCHandlers } from './local-ai-service';
+import { registerViewSessionIPCHandlers } from './view-sessions';
+import { guardAuxiliaryWindowNavigation } from './auxiliary-window-guard';
+import { onFromMailspringWindows, handleFromMailspringWindows } from './trusted-ipc';
 import {
   handleWindowsToastXMLProtocolAction,
   registerNotificationIPCHandlers,
 } from './notification-ipc';
 import WindowsTaskbarManager from './windows-taskbar-manager';
+import { dockAndTrayMenuItems } from './dock-and-tray-menu';
 import { resetThemeForRecovery } from './theme-recovery';
+
+// The options renderers may pass to `new-window`: what the popout composer (DraftStore) and
+// thread popout (MessageStore) send, plus window sizing for plugins. The main process sets
+// every other load setting itself, since some (like `bootstrapScript`) choose the code a
+// nodeIntegration window runs.
+const RENDERER_WINDOW_OPTIONS = [
+  'title',
+  'hidden',
+  'windowKey',
+  'windowType',
+  'windowProps',
+  'width',
+  'height',
+  'bounds',
+];
+
+function rendererWindowOptions(options: Record<string, unknown>) {
+  const safe: Record<string, unknown> = {};
+  for (const key of RENDERER_WINDOW_OPTIONS) {
+    if (key in options) safe[key] = options[key];
+  }
+  return safe;
+}
 
 // The application's singleton class.
 //
@@ -150,6 +181,7 @@ export default class Application extends EventEmitter {
     await this.oneTimeMoveToApplications();
     await this.oneTimeAddToDock();
 
+    guardAuxiliaryWindowNavigation();
     this.autoUpdateManager = new AutoUpdateManager(version, config, specMode);
     this.applicationMenu = new ApplicationMenu(version);
     this.windowManager = new WindowManager({
@@ -441,27 +473,54 @@ export default class Application extends EventEmitter {
       }
     });
 
-    this.on('application:show-calendar', () => {
-      this.windowManager.ensureWindow(WindowManager.CALENDAR_WINDOW, {});
-      this.sendCalendarSync();
+    this.on('application:new-event', () => {
+      this.ensureWindowsForTokenState();
+      this.windowManager.get(WindowManager.MAIN_WINDOW)?.sendMessage('new-event');
     });
 
-    // The calendar window's MailsyncBridge has no sync clients, so a manual
-    // refresh has to be routed through the main window's bridge.
+    // Unlike show-main-window (Preferences), these also switch the main window's section.
+    this.on('application:show-mail', () => {
+      this.ensureWindowsForTokenState();
+      this.windowManager.get(WindowManager.MAIN_WINDOW)?.sendMessage('show-mail');
+    });
+
+    // show-mail returns to the mailbox that was last showing; this one always opens the Inbox.
+    this.on('application:show-inbox', () => {
+      this.ensureWindowsForTokenState();
+      this.windowManager
+        .get(WindowManager.MAIN_WINDOW)
+        ?.sendMessage('command', 'navigation:go-to-inbox');
+    });
+
+    // `focusEvent` names an event to show; the menu item passes none.
+    this.on('application:show-calendar', (focusEvent?: unknown) => {
+      this.ensureWindowsForTokenState();
+      this.windowManager.get(WindowManager.MAIN_WINDOW)?.sendMessage('show-calendar', focusEvent);
+    });
+
+    this.on('application:show-activity', () => {
+      this.ensureWindowsForTokenState();
+      this.windowManager.get(WindowManager.MAIN_WINDOW)?.sendMessage('show-activity');
+    });
+
+    this.on('application:show-contacts', () => {
+      this.ensureWindowsForTokenState();
+      this.windowManager.get(WindowManager.MAIN_WINDOW)?.sendMessage('show-contacts');
+    });
+
+    // Only the main window's MailsyncBridge has sync clients, so other windows route a
+    // refresh through here.
     this.on('application:sync-calendar', (accountId?: string) => {
       this.sendCalendarSync(accountId);
     });
 
-    this.on('application:show-contacts', () => {
-      this.windowManager.ensureWindow(WindowManager.CONTACTS_WINDOW, {});
-      const main = this.windowManager.get(WindowManager.MAIN_WINDOW);
-      if (main) {
-        main.sendMessage('run-contact-sync');
-      }
+    this.on('application:show-whats-new', () => {
+      this.ensureWindowsForTokenState();
+      this.windowManager.get(WindowManager.MAIN_WINDOW)?.sendMessage('command', 'whats-new:show');
     });
 
     this.on('application:view-help', () => {
-      const helpUrl = 'https://community.getmailspring.com/docs';
+      const helpUrl = 'https://getmailspring.com/docs/';
       shell.openExternal(helpUrl);
     });
 
@@ -497,6 +556,7 @@ export default class Application extends EventEmitter {
     });
 
     this.on('application:toggle-dev', () => {
+      if (!developerToolsAvailable()) return;
       let args = process.argv.slice(1);
       if (args.includes('--dev')) {
         args = args.filter((a) => a !== '--dev');
@@ -589,11 +649,11 @@ export default class Application extends EventEmitter {
     });
 
     // System Tray
-    ipcMain.on('update-system-tray', (event, iconPath, unreadString) => {
+    onFromMailspringWindows(ipcMain, 'update-system-tray', (event, iconPath, unreadString) => {
       this.systemTrayManager.updateTraySettings(iconPath, unreadString);
     });
 
-    ipcMain.on('set-badge-value', (event, value) => {
+    onFromMailspringWindows(ipcMain, 'set-badge-value', (event, value) => {
       if (app.dock && app.dock.setBadge) {
         app.dock.setBadge(value);
       } else if (app.setBadgeCount) {
@@ -601,26 +661,19 @@ export default class Application extends EventEmitter {
       }
     });
 
-    const dockMenu = Menu.buildFromTemplate([
-      {
-        label: localized('Compose New Message'),
-        click: () => global.application.emit('application:new-message'),
-      },
-    ]);
-
     app.whenReady().then(() => {
       if (process.platform === 'darwin') {
-        app.dock.setMenu(dockMenu);
+        app.dock.setMenu(Menu.buildFromTemplate(dockAndTrayMenuItems(this)));
       }
     });
 
-    ipcMain.on('new-window', (event, options) => {
+    onFromMailspringWindows(ipcMain, 'new-window', (event, options) => {
       const win = options.windowKey ? this.windowManager.get(options.windowKey) : null;
       if (win) {
         win.show();
         win.focus();
       } else {
-        this.windowManager.newWindow(options);
+        this.windowManager.newWindow(rendererWindowOptions(options));
       }
     });
 
@@ -628,17 +681,33 @@ export default class Application extends EventEmitter {
 
     let userResetTheme = false;
 
-    ipcMain.handle('get-system-accent-color', () => {
+    handleFromMailspringWindows(
+      ipcMain,
+      OpenExternalChannel,
+      (event, url: string, options?: Electron.OpenExternalOptions) =>
+        shell.openExternal(url, options).then(
+          () => null,
+          (err: Error) => err.message
+        )
+    );
+
+    handleFromMailspringWindows(ipcMain, 'get-system-accent-color', () => {
       return this.systemAccentWatcher ? this.systemAccentWatcher.getCurrent() : null;
     });
 
     // Synchronous because ThemeManager needs the value during its constructor to
     // pick the initial ui-light / ui-dark variant without a flash.
-    ipcMain.on('get-system-dark-mode-sync', (event: Electron.IpcMainEvent) => {
-      event.returnValue = this.systemAccentWatcher ? this.systemAccentWatcher.getDarkMode() : false;
-    });
+    onFromMailspringWindows(
+      ipcMain,
+      'get-system-dark-mode-sync',
+      (event: Electron.IpcMainEvent) => {
+        event.returnValue = this.systemAccentWatcher
+          ? this.systemAccentWatcher.getDarkMode()
+          : false;
+      }
+    );
 
-    ipcMain.on('encountered-theme-error', (event, { message, detail }) => {
+    onFromMailspringWindows(ipcMain, 'encountered-theme-error', (event, { message, detail }) => {
       if (userResetTheme) return;
 
       // showMessageBoxSync blocks the main process indefinitely in headless
@@ -672,25 +741,25 @@ export default class Application extends EventEmitter {
       }
     });
 
-    ipcMain.on('inline-style-parse', (event, { html, key }) => {
-      const juice = require('juice');
-      let out = null;
-      try {
-        out = juice(html);
-      } catch (e) {
-        // If the juicer fails (because of malformed CSS or some other
-        // reason), then just return the body. We will still push it
-        // through the HTML sanitizer which will strip the style tags. Oh
-        // well.
-        out = html;
-      }
-      // win = BrowserWindow.fromWebContents(event.sender)
+    onFromMailspringWindows(ipcMain, 'inline-style-parse', (event, { html, key }) => {
+      const out = inlineStyles(html);
       if (key) {
         event.sender.send('inline-styles-result', { html: out, key });
       } else {
         event.returnValue = out;
       }
     });
+
+    // The sync engine's retry wait only counts awake time, so after sleep it can sit out
+    // its full 120s interval before reconnecting unless the main window wakes it.
+    const onSystemResumed = () => {
+      const main = this.windowManager.get(WindowManager.MAIN_WINDOW);
+      if (main) {
+        main.sendMessage('system-resumed');
+      }
+    };
+    powerMonitor.on('resume', onSystemResumed);
+    powerMonitor.on('unlock-screen', onSystemResumed);
 
     app.on('activate', (event, hasVisibleWindows) => {
       if (!hasVisibleWindows) {
@@ -699,18 +768,23 @@ export default class Application extends EventEmitter {
       event.preventDefault();
     });
 
-    ipcMain.on('update-application-menu', (event, template, keystrokesByCommand) => {
-      const win = BrowserWindow.fromWebContents(event.sender);
-      if (win) {
-        this.applicationMenu.update(win, template, keystrokesByCommand);
+    onFromMailspringWindows(
+      ipcMain,
+      'update-application-menu',
+      (event, template, keystrokesByCommand) => {
+        const win = BrowserWindow.fromWebContents(event.sender);
+        if (win) {
+          this.applicationMenu.update(win, template, keystrokesByCommand);
+        }
       }
-    });
+    );
 
-    ipcMain.on('command', (event, command, ...args) => {
+    onFromMailspringWindows(ipcMain, 'command', (event, command, ...args) => {
+      if (typeof command !== 'string' || !command.startsWith('application:')) return;
       this.emit(command, ...args);
     });
 
-    ipcMain.on('window-command', (event, command, ...args) => {
+    onFromMailspringWindows(ipcMain, 'window-command', (event, command, ...args) => {
       const win = BrowserWindow.fromWebContents(event.sender);
       if (!win) return;
       win.emit(command, ...args);
@@ -725,11 +799,14 @@ export default class Application extends EventEmitter {
       'maximize',
       'minimize',
       'setFullScreen',
+      'setBackgroundColor',
     ]);
-    const ALLOWED_WEBCONTENTS_METHODS = new Set(['reload', 'openDevTools', 'toggleDevTools']);
+    const ALLOWED_WEBCONTENTS_METHODS = new Set(
+      developerToolsAvailable() ? ['reload', 'openDevTools', 'toggleDevTools'] : ['reload']
+    );
     const ALLOWED_DEVTOOLS_WEBCONTENTS_METHODS = new Set(['executeJavaScript']);
 
-    ipcMain.on('call-window-method', (event, method, ...args) => {
+    onFromMailspringWindows(ipcMain, 'call-window-method', (event, method, ...args) => {
       if (!ALLOWED_WINDOW_METHODS.has(method)) {
         console.error(`Method ${method} is not permitted on BrowserWindow!`);
         return;
@@ -743,23 +820,27 @@ export default class Application extends EventEmitter {
       win[method](...args);
     });
 
-    ipcMain.on('call-devtools-webcontents-method', (event, method, ...args) => {
-      if (!ALLOWED_DEVTOOLS_WEBCONTENTS_METHODS.has(method)) {
-        console.error(`Method ${method} is not permitted on devToolsWebContents!`);
-        return;
+    onFromMailspringWindows(
+      ipcMain,
+      'call-devtools-webcontents-method',
+      (event, method, ...args) => {
+        if (!ALLOWED_DEVTOOLS_WEBCONTENTS_METHODS.has(method)) {
+          console.error(`Method ${method} is not permitted on devToolsWebContents!`);
+          return;
+        }
+        // If devtools aren't open the `webContents::devToolsWebContents` will be null
+        if (!event.sender.devToolsWebContents) {
+          return;
+        }
+        if (!event.sender.devToolsWebContents[method]) {
+          console.error(`Method ${method} does not exist on devToolsWebContents!`);
+          return;
+        }
+        event.sender.devToolsWebContents[method](...args);
       }
-      // If devtools aren't open the `webContents::devToolsWebContents` will be null
-      if (!event.sender.devToolsWebContents) {
-        return;
-      }
-      if (!event.sender.devToolsWebContents[method]) {
-        console.error(`Method ${method} does not exist on devToolsWebContents!`);
-        return;
-      }
-      event.sender.devToolsWebContents[method](...args);
-    });
+    );
 
-    ipcMain.on('call-webcontents-method', (event, method, ...args) => {
+    onFromMailspringWindows(ipcMain, 'call-webcontents-method', (event, method, ...args) => {
       if (!ALLOWED_WEBCONTENTS_METHODS.has(method)) {
         console.error(`Method ${method} is not permitted on WebContents!`);
         return;
@@ -771,17 +852,17 @@ export default class Application extends EventEmitter {
       event.sender[method](...args);
     });
 
-    ipcMain.on('mailsync-bridge-rebroadcast-to-all', (event, ...args) => {
+    onFromMailspringWindows(ipcMain, 'mailsync-bridge-rebroadcast-to-all', (event, ...args) => {
       const win = BrowserWindow.fromWebContents(event.sender);
       this.windowManager.sendToAllWindows('mailsync-bridge-message', { except: win }, ...args);
     });
 
-    ipcMain.on('action-bridge-rebroadcast-to-all', (event, ...args) => {
+    onFromMailspringWindows(ipcMain, 'action-bridge-rebroadcast-to-all', (event, ...args) => {
       const win = BrowserWindow.fromWebContents(event.sender);
       this.windowManager.sendToAllWindows('action-bridge-message', { except: win }, ...args);
     });
 
-    ipcMain.on('action-bridge-rebroadcast-to-default', (event, ...args) => {
+    onFromMailspringWindows(ipcMain, 'action-bridge-rebroadcast-to-default', (event, ...args) => {
       const mainWindow = this.windowManager.get(WindowManager.MAIN_WINDOW);
       if (!mainWindow || !mainWindow.browserWindow.webContents) {
         return;
@@ -792,17 +873,17 @@ export default class Application extends EventEmitter {
       mainWindow.browserWindow.webContents.send('action-bridge-message', ...args);
     });
 
-    ipcMain.on('write-image-to-clipboard', (event, dataURL) => {
+    onFromMailspringWindows(ipcMain, 'write-image-to-clipboard', (event, dataURL) => {
       // This can't be done from the renderer due to https://github.com/electron/electron/issues/8151
       const png = nativeImage.createFromDataURL(dataURL).toPNG();
       clipboard.write([new ClipboardItem({ 'image/png': new Blob([png], { type: 'image/png' }) })]);
     });
 
-    ipcMain.on('write-text-to-selection-clipboard', (event, selectedText) => {
+    onFromMailspringWindows(ipcMain, 'write-text-to-selection-clipboard', (event, selectedText) => {
       if (clipboard.selection) clipboard.selection.writeText(selectedText);
     });
 
-    ipcMain.on('account-setup-successful', () => {
+    onFromMailspringWindows(ipcMain, 'account-setup-successful', () => {
       this.windowManager.ensureWindow(WindowManager.MAIN_WINDOW);
       const mainWindow = this.windowManager.get(WindowManager.MAIN_WINDOW);
       const onboarding = this.windowManager.get(WindowManager.ONBOARDING_WINDOW);
@@ -821,7 +902,7 @@ export default class Application extends EventEmitter {
       }
     });
 
-    ipcMain.on('run-in-window', (event, params) => {
+    onFromMailspringWindows(ipcMain, 'run-in-window', (event, params) => {
       const sourceWindow = BrowserWindow.fromWebContents(event.sender);
       this._sourceWindows[params.taskId] = sourceWindow;
 
@@ -839,64 +920,68 @@ export default class Application extends EventEmitter {
       targetWindow.browserWindow.webContents.send('run-in-window', params);
     });
 
-    ipcMain.on('remote-run-results', (event, params) => {
+    onFromMailspringWindows(ipcMain, 'remote-run-results', (event, params) => {
       const sourceWindow = this._sourceWindows[params.taskId];
       sourceWindow.webContents.send('remote-run-results', params);
       delete this._sourceWindows[params.taskId];
     });
 
-    ipcMain.on('report-error', (event, params: { extra?: string; errorJSON?: string } = {}) => {
-      try {
-        const errorParams = JSON.parse(params.errorJSON || '{}');
-        const extra = JSON.parse(params.extra || '{}');
+    onFromMailspringWindows(
+      ipcMain,
+      'report-error',
+      (event, params: { extra?: string; errorJSON?: string } = {}) => {
+        try {
+          const errorParams = JSON.parse(params.errorJSON || '{}');
+          const extra = JSON.parse(params.extra || '{}');
 
-        // LESS compilation errors from custom themes/plugins are already handled
-        // by the theme error dialog (encountered-theme-error IPC handler). These
-        // errors have no useful stack trace when reported to Sentry because
-        // LessError objects don't carry a JS stack, so the Sentry report only
-        // shows the IPC handler call site. Skip reporting them.
-        if (
-          errorParams &&
-          typeof errorParams === 'object' &&
-          typeof errorParams.line === 'number' &&
-          Array.isArray(errorParams.extract) &&
-          (errorParams.type === 'Parse' || errorParams.type === 'Syntax')
-        ) {
-          event.returnValue = true;
-          return;
+          // LESS compilation errors from custom themes/plugins are already handled
+          // by the theme error dialog (encountered-theme-error IPC handler). These
+          // errors have no useful stack trace when reported to Sentry because
+          // LessError objects don't carry a JS stack, so the Sentry report only
+          // shows the IPC handler call site. Skip reporting them.
+          if (
+            errorParams &&
+            typeof errorParams === 'object' &&
+            typeof errorParams.line === 'number' &&
+            Array.isArray(errorParams.extract) &&
+            (errorParams.type === 'Parse' || errorParams.type === 'Syntax')
+          ) {
+            event.returnValue = true;
+            return;
+          }
+
+          // Use new Error(message) to ensure the message is set as a proper Error property,
+          // since Object.assign on an Error with no initial message may not propagate it
+          // correctly to error reporting tools like Sentry/Raven.
+          const message =
+            errorParams && typeof errorParams === 'object' ? errorParams.message : undefined;
+          const stack =
+            errorParams && typeof errorParams === 'object' ? errorParams.stack : undefined;
+
+          // Drop reports with neither a message nor a stack: they would surface
+          // in Sentry as "Unknown error" with only this IPC handler frame,
+          // which is unactionable. The renderer wraps inputs before sending so
+          // this is defense-in-depth for any path that bypasses that wrapping.
+          if (!message && !stack) {
+            event.returnValue = true;
+            return;
+          }
+
+          const err = new Error(message || undefined);
+          if (stack) {
+            err.stack = stack;
+          }
+          Object.assign(err, errorParams);
+          global.errorLogger.reportError(err, extra);
+        } catch (parseError) {
+          console.error(parseError);
+          global.errorLogger.reportError(parseError, {});
         }
-
-        // Use new Error(message) to ensure the message is set as a proper Error property,
-        // since Object.assign on an Error with no initial message may not propagate it
-        // correctly to error reporting tools like Sentry/Raven.
-        const message =
-          errorParams && typeof errorParams === 'object' ? errorParams.message : undefined;
-        const stack =
-          errorParams && typeof errorParams === 'object' ? errorParams.stack : undefined;
-
-        // Drop reports with neither a message nor a stack: they would surface
-        // in Sentry as "Unknown error" with only this IPC handler frame,
-        // which is unactionable. The renderer wraps inputs before sending so
-        // this is defense-in-depth for any path that bypasses that wrapping.
-        if (!message && !stack) {
-          event.returnValue = true;
-          return;
-        }
-
-        const err = new Error(message || undefined);
-        if (stack) {
-          err.stack = stack;
-        }
-        Object.assign(err, errorParams);
-        global.errorLogger.reportError(err, extra);
-      } catch (parseError) {
-        console.error(parseError);
-        global.errorLogger.reportError(parseError, {});
+        event.returnValue = true;
       }
-      event.returnValue = true;
-    });
+    );
 
-    ipcMain.on('resize-window', (event, params) => {
+    onFromMailspringWindows(ipcMain, 'resize-window', (event, params) => {
       const sourceWindow = BrowserWindow.fromWebContents(event.sender);
       if (!sourceWindow) return;
       sourceWindow.setSize(params.width, params.height);
@@ -904,6 +989,12 @@ export default class Application extends EventEmitter {
 
     registerQuickpreviewIPCHandlers(ipcMain);
     registerNotificationIPCHandlers(ipcMain);
+    registerViewSessionIPCHandlers(ipcMain);
+    registerLocalAIIPCHandlers(ipcMain, {
+      configDirPath: this.configDirPath,
+      config: this.config,
+      devMode: this.devMode,
+    });
   }
 
   sendCalendarSync(accountId?: string) {
@@ -942,7 +1033,9 @@ export default class Application extends EventEmitter {
             focusedBrowserWindow.reload();
             break;
           case 'window:toggle-dev-tools':
-            focusedBrowserWindow.webContents.toggleDevTools();
+            if (developerToolsAvailable()) {
+              focusedBrowserWindow.webContents.toggleDevTools();
+            }
             break;
           case 'window:close':
             focusedBrowserWindow.close();
@@ -1005,7 +1098,15 @@ export default class Application extends EventEmitter {
       return;
     }
 
-    const parts = url.parse(urlToOpen, true);
+    // url.parse throws on malformed input, and the URL comes from whatever app
+    // launched us (MAILSPRING-CLIENT-M2).
+    let parts: url.UrlWithParsedQuery;
+    try {
+      parts = url.parse(urlToOpen, true);
+    } catch (err) {
+      console.warn(`Ignoring URL - could not parse ${urlToOpen}: ${err.message}`);
+      return;
+    }
     const main = this.windowManager.get(WindowManager.MAIN_WINDOW);
 
     if (!main) {
@@ -1028,8 +1129,18 @@ export default class Application extends EventEmitter {
         main.show();
         main.focus();
         main.sendMessage('open-preferences');
+      } else if (parts.host === 'open-calendar') {
+        // Lets desktop launchers and scripts open straight into the calendar.
+        main.show();
+        main.focus();
+        this.emit('application:show-calendar');
       } else if (parts.host === 'plugins') {
         main.sendMessage('changePluginStateFromUrl', urlToOpen);
+      } else if (parts.host === 'install-view') {
+        // A shared View's landing page (getmailspring.com/v/<shareId>) links here.
+        main.show();
+        main.focus();
+        main.sendMessage('install-view', urlToOpen);
       } else {
         main.sendMessage('openThreadFromWeb', urlToOpen);
       }

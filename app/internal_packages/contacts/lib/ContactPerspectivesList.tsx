@@ -11,14 +11,19 @@ import {
   ChangeContactGroupMembershipTask,
   localized,
 } from 'mailspring-exports';
-import { ContactsPerspective, Store, ContactsPerspectiveForGroup } from './Store';
+import {
+  ContactsPerspective,
+  Store,
+  ContactsPerspectiveForGroup,
+  accountContactsPerspective,
+} from './Store';
 import {
   ScrollRegion,
   OutlineView,
-  OutlineViewItem,
   ListensToFluxStore,
   ListensToObservable,
   IOutlineViewItem,
+  AccountColorBar,
 } from 'mailspring-component-kit';
 import { isEqual } from 'underscore';
 import { showGPeopleReadonlyNotice } from './GoogleSupport';
@@ -48,6 +53,8 @@ interface OutlineViewForAccountProps {
   findInMailDisabled: boolean;
   selected: ContactsPerspective | null;
   onSelect: (item: ContactsPerspective) => void;
+  collapsed: boolean;
+  onCollapseToggled?: () => void;
 }
 
 const OutlineViewForAccount = ({
@@ -57,29 +64,31 @@ const OutlineViewForAccount = ({
   selected,
   onSelect,
   findInMailDisabled,
+  collapsed,
+  onCollapseToggled,
 }: OutlineViewForAccountProps) => {
   const items: IOutlineViewItem[] = [];
 
   if (books.length) {
     items.push({
       id: 'all-contacts',
-      name: localized('All Contacts'),
+      name: localized('Contacts'),
       iconName: 'person.png',
       children: [],
       selected: selected && selected.type === 'all',
-      onSelect: () =>
-        onSelect({ accountId: account.id, type: 'all', label: localized('All Contacts') }),
+      onSelect: () => onSelect(accountContactsPerspective(account)),
       shouldAcceptDrop: () => false,
     });
 
     for (const group of groups) {
       const perspective = perspectiveForGroup(group);
+      const isSelectedGroup = selected?.type === 'group' && selected.groupId === group.id;
       items.push({
-        id: `${perspective.accountId}-${perspective.label}`,
+        id: group.id,
         name: perspective.label,
         iconName: 'label.png',
         children: [],
-        selected: isEqual(selected, perspective),
+        selected: isSelectedGroup,
         onSelect: () => onSelect(perspective),
         onEdited: (item, value: string) => {
           if (showGPeopleReadonlyNotice(account.id)) {
@@ -95,7 +104,9 @@ const OutlineViewForAccount = ({
         },
         onDrop: (item, { dataTransfer }) => {
           const data = JSON.parse(dataTransfer.getData('mailspring-contacts-data'));
-          const contacts = data.ids.map((i) => Store.filteredContacts().find((c) => c.id === i));
+          const contacts = data.ids
+            .map((i) => Store.filteredContacts().find((c) => c.id === i))
+            .filter(Boolean);
           if (!contacts.length) {
             return false;
           }
@@ -114,7 +125,7 @@ const OutlineViewForAccount = ({
           if (!dataTransfer.types.includes('mailspring-contacts-data')) {
             return false;
           }
-          if (isEqual(selected, perspective)) {
+          if (isSelectedGroup) {
             return false;
           }
           // We can't inspect the drag payload until drop, so we use a dataTransfer
@@ -147,9 +158,13 @@ const OutlineViewForAccount = ({
   return (
     <OutlineView
       title={account.label}
+      titleColor={AccountColorBar.colorFor(account.id)}
       items={items}
+      collapsed={collapsed}
+      onCollapseToggled={onCollapseToggled}
       onItemCreated={
-        books.length > 0
+        // Microsoft Graph has no contact groups.
+        books.length > 0 && !books.some((b) => b.source === 'graph')
           ? (name) => {
               if (showGPeopleReadonlyNotice(account.id)) {
                 return false;
@@ -169,33 +184,50 @@ const ContactsPerspectivesWithData: React.FunctionComponent<ContactsPerspectives
   accounts,
   selected,
   onSelect,
-}) => (
-  <ScrollRegion style={{ flex: 1 }} className="contacts-perspective-list">
-    <section className="outline-view nylas-outline-view" style={{ paddingTop: 15 }}>
-      <OutlineViewItem
-        item={{
-          id: 'bla',
-          name: 'All Contacts',
-          iconName: 'people.png',
-          children: [],
-          selected: selected.type === 'unified',
-          onSelect: () => onSelect({ type: 'unified' }),
-        }}
+}) => {
+  // Kept apart from mail's and calendar's, so hiding an account here leaves its folders and calendars.
+  const [collapsedAccounts, setCollapsedAccounts] = React.useState<{
+    [accountId: string]: boolean;
+  }>(() => AppEnv.savedState.contactsAccountsCollapsed || {});
+  const onCollapseToggled = (accountId: string) => {
+    const next = { ...collapsedAccounts, [accountId]: !collapsedAccounts[accountId] };
+    AppEnv.savedState.contactsAccountsCollapsed = next;
+    setCollapsedAccounts(next);
+  };
+  const collapsible = accounts.length > 1;
+
+  return (
+    <ScrollRegion style={{ flex: 1 }} className="contacts-perspective-list">
+      <OutlineView
+        title={localized('All Accounts')}
+        titleColor={AccountColorBar.colorFor()}
+        items={[
+          {
+            id: 'unified',
+            name: localized('All Contacts'),
+            iconName: 'people.png',
+            children: [],
+            selected: selected.type === 'unified',
+            onSelect: () => onSelect({ type: 'unified' }),
+          },
+        ]}
       />
-    </section>
-    {accounts.map((a) => (
-      <OutlineViewForAccount
-        key={a.id}
-        account={a}
-        findInMailDisabled={findInMailDisabled.includes(a.id)}
-        books={books.filter((b) => b.accountId === a.id)}
-        groups={groups.filter((b) => b.accountId === a.id)}
-        selected={'accountId' in selected && selected.accountId === a.id ? selected : null}
-        onSelect={onSelect}
-      />
-    ))}
-  </ScrollRegion>
-);
+      {accounts.map((a) => (
+        <OutlineViewForAccount
+          key={a.id}
+          account={a}
+          findInMailDisabled={findInMailDisabled.includes(a.id)}
+          books={books.filter((b) => b.accountId === a.id)}
+          groups={groups.filter((b) => b.accountId === a.id)}
+          selected={'accountId' in selected && selected.accountId === a.id ? selected : null}
+          onSelect={onSelect}
+          collapsed={collapsible && !!collapsedAccounts[a.id]}
+          onCollapseToggled={collapsible ? () => onCollapseToggled(a.id) : undefined}
+        />
+      ))}
+    </ScrollRegion>
+  );
+};
 
 export const ContactPerspectivesList = ListensToObservable(
   ListensToFluxStore(ContactsPerspectivesWithData, {

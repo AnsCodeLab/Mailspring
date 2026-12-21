@@ -34,16 +34,16 @@ export default class AccountErrorNotification extends React.Component<
   }
 
   _onContactSupport = (erroredAccount: Account) => {
-    let url = 'https://support.getmailspring.com/hc/en-us/requests/new';
+    // Pre-fill a new topic in the community forum's Sync Issues category.
+    let url = 'https://community.getmailspring.com/new-topic?category=sync';
     if (erroredAccount) {
-      url += `?email=${encodeURIComponent(erroredAccount.emailAddress)}`;
       const { syncError } = erroredAccount;
       if (syncError != null) {
-        url += `&subject=${encodeURIComponent('Sync Error')}`;
-        const description = encodeURIComponent(
+        url += `&title=${encodeURIComponent('Sync Error')}`;
+        const body = encodeURIComponent(
           `Sync Error:\n\`\`\`\n${JSON.stringify(syncError, null, 2)}\n\`\`\``
         );
-        url += `&description=${description}`;
+        url += `&body=${body}`;
       }
     }
     shell.openExternal(url);
@@ -55,8 +55,8 @@ export default class AccountErrorNotification extends React.Component<
     });
   };
 
-  _onOpenAccountPreferences = () => {
-    Actions.switchPreferencesTab('Accounts');
+  _onOpenAccountPreferences = (accountId: string) => {
+    Actions.switchPreferencesTab('Account', { accountId });
     Actions.openPreferences();
   };
 
@@ -89,14 +89,16 @@ export default class AccountErrorNotification extends React.Component<
         },
         {
           label: localized('Manage'),
-          fn: this._onOpenAccountPreferences,
+          fn: () => this._onOpenAccountPreferences(erroredAccounts[0].id),
         },
       ];
     } else {
       const erroredAccount = erroredAccounts[0];
       switch (erroredAccount.syncState) {
         case Account.SYNC_STATE_AUTH_FAILED:
-          title = `Cannot authenticate with ${erroredAccount.emailAddress}`;
+          title = erroredAccount.hasCertificateSyncError()
+            ? localized(`Cannot verify the server for %@`, erroredAccount.emailAddress)
+            : localized(`Cannot authenticate with %@`, erroredAccount.emailAddress);
           actions = [
             {
               label: checkAgainLabel,

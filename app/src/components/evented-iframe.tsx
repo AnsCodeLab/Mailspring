@@ -146,6 +146,7 @@ export class EventedIFrame extends React.Component<
     doc.removeEventListener('mousedown', this._onIFrameMouseEvent);
     doc.removeEventListener('mousemove', this._onIFrameMouseEvent);
     doc.removeEventListener('mouseup', this._onIFrameMouseEvent);
+    doc.removeEventListener('auxclick', this._onIFrameMouseEvent);
     doc.removeEventListener('contextmenu', this._onIFrameContextualMenu);
     if (node.contentWindow) {
       node.contentWindow.removeEventListener('focus', this._onIFrameFocus);
@@ -164,6 +165,7 @@ export class EventedIFrame extends React.Component<
       doc.addEventListener('mousedown', this._onIFrameMouseEvent);
       doc.addEventListener('mousemove', this._onIFrameMouseEvent);
       doc.addEventListener('mouseup', this._onIFrameMouseEvent);
+      doc.addEventListener('auxclick', this._onIFrameMouseEvent);
       doc.addEventListener('contextmenu', this._onIFrameContextualMenu);
       if (node.contentWindow) {
         node.contentWindow.addEventListener('focus', this._onIFrameFocus);
@@ -271,6 +273,8 @@ export class EventedIFrame extends React.Component<
       new MouseEvent(event.type, {
         ...eventAttrs,
         bubbles: true,
+        button: event.button,
+        buttons: event.buttons,
         clientX: event.clientX + nodeRect.left,
         clientY: event.clientY + nodeRect.top,
         screenX: event.screenX + nodeRect.left,
@@ -305,6 +309,14 @@ export class EventedIFrame extends React.Component<
 
     ReactDOM.findDOMNode(this).dispatchEvent(eventInParentDoc);
   };
+
+  // Copies the selection the way Cmd+C does (core:copy in WindowEventHandler), so the clipboard
+  // holds its HTML, with the formatting of the elements around it, as well as its plain text.
+  // webContents.copy() acts on the focused frame.
+  _copySelection() {
+    (ReactDOM.findDOMNode(this) as HTMLIFrameElement).contentWindow.focus();
+    AppEnv.getCurrentWindow().webContents.copy();
+  }
 
   _onIFrameContextualMenu = (event: MouseEvent) => {
     // Build a standard-looking contextual menu with options like "Copy Link",
@@ -435,9 +447,9 @@ export class EventedIFrame extends React.Component<
       menu.append(
         new MenuItem({
           label: localized('Copy'),
-          click() {
-            clipboard.writeText(text);
-          },
+          // Blurring the frame empties its selection (_onIFrameBlur), so check it again on click.
+          click: () =>
+            selection.toString().trim() ? this._copySelection() : clipboard.writeText(text),
         })
       );
       menu.append(

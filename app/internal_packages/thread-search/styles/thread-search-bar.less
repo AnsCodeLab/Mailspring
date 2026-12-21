@@ -4,23 +4,11 @@
 @token-color: @accent-primary;
 
 .thread-search-bar {
-  position: relative;
+  .search-bar();
   order: -100;
-  overflow: visible;
-  z-index: 100;
   width: 450px;
-  height: 23px;
-  font-weight: 400;
-  line-height: 23px;
-  background: @input-bg;
-  color: @text-color;
   margin-top: 5px;
-  padding-left: @padding-xs-horizontal;
-  padding-right: @padding-xs-horizontal;
-  border-radius: @border-radius-base;
-  box-shadow: @shadow-border;
-  display: flex;
-  align-items: center;
+  margin-left: @toolbar-gap;
 
   &:focus {
     border: 0;
@@ -32,17 +20,6 @@
       color: @text-color-very-subtle;
     }
   }
-  .search-accessory {
-    width: 15px;
-    height: 15px;
-    object-fit: contain;
-    zoom: 1 !important;
-    &.clear {
-      color: @text-color-subtle;
-      width: 21px;
-      height: 21px;
-    }
-  }
 
   .suggestions {
     left: 0;
@@ -52,14 +29,14 @@
     background: @input-bg;
     border-bottom-left-radius: @border-radius-base;
     border-bottom-right-radius: @border-radius-base;
-    box-shadow: 0 0.5px 0 @btn-border-color, 0 -0.5px 0 @btn-border-color,
-      0.5px 0 0 @btn-border-color, -0.5px 0 0 @btn-border-color, 0 4px 7px @standard-shadow-color;
+    box-shadow: @popover-shadow;
 
     padding-top: @padding-small-vertical;
 
     .suggestion {
       color: @text-color-very-subtle;
-      padding: @padding-small-vertical @padding-small-horizontal;
+      line-height: 1.4;
+      padding: (@padding-small-vertical + 2px) @padding-small-horizontal;
 
       &.selected {
         background-color: @accent-primary;
@@ -126,19 +103,18 @@
   }
 }
 
-// The macOS 26+ toolbar is taller and uses a capsule-shaped search field.
 :where(body.platform-darwin) .thread-search-bar {
-  height: @toolbar-btn-height-darwin;
-  line-height: @toolbar-btn-height-darwin;
   margin-top: ((@toolbar-height-darwin - @toolbar-btn-height-darwin) / 2);
-  padding-left: @padding-base-horizontal;
-  padding-right: @padding-base-horizontal;
-  border-radius: (@toolbar-btn-height-darwin / 2);
   &:focus {
     border-radius: (@toolbar-btn-height-darwin / 2);
   }
   .suggestions {
     top: (@toolbar-btn-height-darwin + 4px);
     border-radius: @border-radius-large;
+
+    .suggestion {
+      padding-top: @padding-small-vertical + 5px;
+      padding-bottom: @padding-small-vertical + 5px;
+    }
   }
 }

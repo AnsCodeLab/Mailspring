@@ -161,6 +161,8 @@
 @standard-shadow-up: 0 -1px 4px 0 @standard-shadow-color;
 @shadow-border: 0 0.5px 0 @standard-shadow-color, 0 -0.5px 0 @standard-shadow-color,
   0.5px 0 0 @standard-shadow-color, -0.5px 0 0 @standard-shadow-color;
+// Popovers and dropdowns that float over content: a hairline edge and a soft drop shadow.
+@popover-shadow: @shadow-border, 0 4px 7px @standard-shadow-color;
 
 //=============================== Buttons ==============================//
 
@@ -198,8 +200,14 @@
 
 //=============================== Components ===========================//
 
+//== Modal
+// Washes the window behind a modal toward the theme's background.
+@modal-backdrop-color: fade(@background-primary, 58%);
+
 //== Toolbar
 @toolbar-background-color: darken(@white, 17.5%);
+// Between toolbar items, and between the outermost items and their column's edges.
+@toolbar-gap: 8px;
 // macOS only: the unified toolbar is taller and holds capsule-shaped buttons.
 @toolbar-height-darwin: 46px;
 @toolbar-btn-height-darwin: 30px;
@@ -207,13 +215,18 @@
 //== Account Sidebar
 @panel-background-color: @gray-lighter;
 @source-list-bg: @panel-background-color;
-@source-list-active-bg: @panel-background-color;
+@source-list-active-bg: transparent;
 @source-list-active-color: @component-active-color;
+@source-list-inset-bg: mix(@source-list-bg, @background-primary, 50%);
+
+//== Right-hand panels beside mail and the calendar
+@side-panel-bg: @background-primary;
 
 //== Thread List (e.g, `.list-group-item`, `.list-item`)
 @list-bg: @white;
 @list-border: #ddd;
 @list-hover-bg: darken(@list-bg, 4%);
+@list-unread-bg: @background-primary;
 @list-focused-color: @list-bg;
 @list-focused-bg: @component-active-color;
 @list-focused-border: @list-focused-bg;

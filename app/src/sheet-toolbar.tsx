@@ -85,7 +85,11 @@ class ToolbarBack extends React.Component<Record<string, unknown>, { categoryNam
 
   render() {
     let title = localized('Back');
-    if (this.state.categoryName === Category.AllMailName) {
+    const stack = WorkspaceStore.sheetStack();
+    const below = stack[stack.length - 2];
+    if (below && below.backTitle) {
+      title = below.backTitle();
+    } else if (this.state.categoryName === Category.AllMailName) {
       title = localized('All Mail');
     } else if (this.state.categoryName === 'INBOX') {
       title = localized('Inbox');
@@ -177,6 +181,16 @@ class ToolbarWindowControls extends React.Component<Record<string, unknown>, { a
   }
 }
 
+// On Wayland, the native menu bar does not render (Electron's ozone-wayland backend bypasses GTK,
+// and KDE Plasma's Global Menu may not be configured), so the menu button is the fallback there.
+export function showsToolbarMenuControl() {
+  return (
+    process.platform === 'win32' ||
+    (process.platform === 'linux' &&
+      (AppEnv.config.get('core.workspace.menubarStyle') === 'hamburger' || isWaylandSession()))
+  );
+}
+
 class ToolbarMenuControl extends React.Component {
   static displayName = 'ToolbarMenuControl';
 
@@ -186,15 +200,7 @@ class ToolbarMenuControl extends React.Component {
   };
 
   render() {
-    // On Wayland, the native menu bar does not render (Electron's ozone-wayland
-    // backend bypasses GTK, and KDE Plasma's Global Menu may not be configured).
-    // Show the hamburger menu button as a fallback so menus are always accessible.
-    const enabled =
-      process.platform === 'win32' ||
-      (process.platform === 'linux' &&
-        (AppEnv.config.get('core.workspace.menubarStyle') === 'hamburger' || isWaylandSession()));
-
-    if (!enabled) {
+    if (!showsToolbarMenuControl()) {
       return <span />;
     }
 
@@ -248,6 +254,9 @@ const COLUMN_ARIA_LABELS: Record<string, string> = {
   ThreadList: localized('Thread list toolbar'),
   MessageList: localized('Message toolbar'),
   MessageListSidebar: localized('Contact panel toolbar'),
+  CalendarSidebar: localized('Sidebar toolbar'),
+  CalendarContent: localized('Calendar toolbar'),
+  ActivityContent: localized('Activity toolbar'),
 };
 
 let lastReportedToolbarHeight = 0;
@@ -312,6 +321,12 @@ export default class Toolbar extends React.Component<ToolbarProps, ToolbarState>
       return;
     }
 
+    // The main window's nav rail sits beside the sheets, so columns start that far in. Measured
+    // from <main> rather than the sheet, which slides in from the side when pushed.
+    const elRect = el.getBoundingClientRect();
+    const mainRect = sheet.closest('main').getBoundingClientRect();
+    const inset = mainRect.left - elRect.left;
+
     // Position item containers so they have the position and width
     // as their respective columns in the top sheet
     for (const columnToolbarEl of Array.from(columnToolbarEls) as HTMLElement[]) {
@@ -321,9 +336,17 @@ export default class Toolbar extends React.Component<ToolbarProps, ToolbarState>
         continue;
       }
 
+      let left = inset + columnEl.offsetLeft;
+      let width = columnEl.offsetWidth;
+      // The first column holds the window controls, so it also covers the strip above the rail
+      // to keep them in the corner. In RTL the controls are in the last column instead.
+      if (column === '0' && !isRTL) {
+        width += left;
+        left = 0;
+      }
       columnToolbarEl.style.display = 'inherit';
-      columnToolbarEl.style.left = `${columnEl.offsetLeft}px`;
-      columnToolbarEl.style.width = `${columnEl.offsetWidth}px`;
+      columnToolbarEl.style.left = `${left}px`;
+      columnToolbarEl.style.width = `${width}px`;
     }
 
     // Record our overall height for sheets

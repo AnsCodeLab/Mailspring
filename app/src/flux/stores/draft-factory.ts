@@ -1,8 +1,8 @@
-import * as Actions from '../actions';
 import DatabaseStore from './database-store';
 import { AccountStore } from './account-store';
 import ContactStore from './contact-store';
 import { MessageStore } from './message-store';
+import AttachmentStore from './attachment-store';
 import FocusedPerspectiveStore from './focused-perspective-store';
 import FocusedContentStore from './focused-content-store';
 import { localized } from '../../intl';
@@ -32,8 +32,8 @@ class DraftFactory {
     return AppEnv.config.get('core.composing.html') && !forcePlaintext;
   }
 
-  async prepareBodyForQuoting(message: Message) {
-    if (!this.useHTML()) {
+  async prepareBodyForQuoting(message: Message, html = this.useHTML()) {
+    if (!html) {
       const content = message.plaintext
         ? message.body
         : convertToPlainText(convertFromHTML(message.body)).trim();
@@ -54,8 +54,11 @@ class DraftFactory {
     return transformed;
   }
 
-  async createDraft(fields = {}) {
-    const account = this._accountForNewDraft();
+  async createDraft(fields: { accountId?: string; [key: string]: any } = {}) {
+    // A named account is the sender: its identity and auto-CC/BCC apply, not the default's.
+    // SendDraftTask refuses a draft whose `from` belongs to a different account (#3080).
+    const requested = fields.accountId ? AccountStore.accountForId(fields.accountId) : null;
+    const account = requested || this._accountForNewDraft();
     const rich = this.useHTML();
     const defaults = {
       body: rich ? '<br/>' : '',
@@ -164,6 +167,21 @@ class DraftFactory {
     return this.createDraft(Object.assign(query, await Promise.props(contacts)));
   }
 
+  /**
+   * The message to reply to or forward when given only a thread: its newest message that is
+   * neither hidden nor an unsent draft. A draft would make the reply answer, and quote, the
+   * user's own unsent text. `isAllowed` lets a caller rule out messages it may not quote.
+   */
+  async latestMessageForReply(
+    threadId: string,
+    isAllowed: (message: Message) => boolean = () => true
+  ): Promise<Message | undefined> {
+    const messages = await DatabaseStore.findAll<Message>(Message, { threadId })
+      .include(Message.attributes.body)
+      .order(Message.attributes.date.descending());
+    return messages.find((m) => !m.draft && !m.isHidden() && isAllowed(m));
+  }
+
   async createOrUpdateDraftForReply({
     message,
     thread,
@@ -195,7 +213,7 @@ class DraftFactory {
     thread: Thread;
     type: ReplyType;
   }) {
-    const prevBody = await this.prepareBodyForQuoting(message);
+    const html = this.useHTML();
     let participants = { to: [], cc: [] };
     if (type === 'reply') {
       participants = message.participantsForReply();
@@ -211,8 +229,17 @@ class DraftFactory {
       threadId: thread.id,
       accountId: message.accountId,
       replyToHeaderMessageId: message.headerMessageId,
-      body: this.useHTML()
-        ? `
+      plaintext: !html,
+      body: await this.quotedReplyBody(message, html),
+    });
+  }
+
+  // Public: The attribution line and quoted message a reply's body ends with. Plain text is not
+  // yet wrapped: createDraft wraps a plaintext draft's whole body.
+  async quotedReplyBody(message: Message, html: boolean) {
+    const prevBody = await this.prepareBodyForQuoting(message, html);
+    return html
+      ? `
         <br/>
         <br/>
         <div class="gmail_quote_attribution">${DOMUtils.escapeHTMLCharacters(
@@ -224,14 +251,10 @@ class DraftFactory {
           <br/>
         </blockquote>
         `
-        : `\n\n${message.replyAttributionLine()}\n${prevBody}`,
-    });
+      : `\n\n${message.replyAttributionLine()}\n${prevBody}`;
   }
 
   async createDraftForForward({ thread, message }: { thread: Thread; message: Message }) {
-    // Start downloading the attachments, if they haven't been already
-    message.files.forEach((f) => Actions.fetchFile(f));
-
     const formatContact = (cs: Contact[]) => {
       const text = cs.map((c) => c.toString()).join(', ');
       return this.useHTML() ? DOMUtils.escapeHTMLCharacters(text) : text;
@@ -245,11 +268,12 @@ class DraftFactory {
     if (message.cc.length > 0) fields.push(`${localized('Cc')}: ${formatContact(message.cc)}`);
 
     const body = await this.prepareBodyForQuoting(message);
+    const files = await AttachmentStore.copyFilesForDraft(message.files);
 
     return this.createDraft({
       subject: Utils.subjectWithPrefix(message.subject, 'Fwd:'),
       from: [this._fromContactForReply(message)],
-      files: message.files,
+      files,
       threadId: thread.id,
       accountId: message.accountId,
       forwardedHeaderMessageId: message.headerMessageId,
@@ -273,9 +297,8 @@ class DraftFactory {
   }
 
   async createDraftForSendAgain(message: Message) {
-    // Reuse the same attachment preparation path as forwarding. This ensures files are
-    // available locally when the duplicated draft is eventually sent.
-    message.files.forEach((file) => Actions.fetchFile(file));
+    // Shares forwarding's attachment path, so the draft owns its copies of the files.
+    const files = await AttachmentStore.copyFilesForDraft(message.files);
 
     const draft = await this.createDraft({
       to: [...message.to],
@@ -283,7 +306,7 @@ class DraftFactory {
       bcc: [...message.bcc],
       from: [...message.from],
       subject: message.subject,
-      files: [...message.files],
+      files,
       accountId: message.accountId,
     });
 
@@ -332,14 +355,35 @@ class DraftFactory {
       return null;
     }
 
+    DraftStore = DraftStore || require('./draft-store').default;
+    // A draft whose Send has started is not reusable: replacing its session would cancel the send.
+    const isReusableReply = (other: Message) =>
+      other &&
+      other.draft === true &&
+      other.replyToHeaderMessageId === message.headerMessageId &&
+      !DraftStore.isSendingDraft(other.headerMessageId) &&
+      !DraftStore.isAwaitingAddsToSend(other.headerMessageId);
+
     const messages =
       message.threadId === MessageStore.threadId()
         ? MessageStore.items()
         : await DatabaseStore.findAll<Message>(Message, { threadId: message.threadId });
 
-    const candidateDrafts = messages.filter(
-      (other) => other.replyToHeaderMessageId === message.headerMessageId && other.draft === true
-    );
+    const candidateDrafts = messages.filter(isReusableReply);
+
+    // A reply created moments ago is in no query result until the sync engine reports saving
+    // it, so a second Reply in that window must find it through its session.
+    for (const headerMessageId of DraftStore._draftsAwaitingFirstSave) {
+      const draft = DraftStore._draftSessions[headerMessageId]?.draft();
+      if (
+        isReusableReply(draft) &&
+        draft.accountId === message.accountId &&
+        draft.threadId === message.threadId &&
+        !candidateDrafts.some((d) => d.headerMessageId === headerMessageId)
+      ) {
+        candidateDrafts.push(draft);
+      }
+    }
 
     if (candidateDrafts.length === 0) {
       return null;
@@ -348,7 +392,6 @@ class DraftFactory {
       return candidateDrafts.pop();
     }
     if (behavior === 'prefer-existing-if-pristine') {
-      DraftStore = DraftStore || require('./draft-store').default;
       const sessions = await Promise.all(
         candidateDrafts.map((candidateDraft) =>
           DraftStore.sessionForClientId(candidateDraft.headerMessageId)
@@ -401,14 +444,20 @@ class DraftFactory {
   _fromContactForReply(message: Message) {
     const account = AccountStore.accountForId(message.accountId);
     const defaultMe = account.defaultMe();
+    const aliases = account.aliases.map((a) => account.meUsingAlias(a));
+    const recipients = [...message.to, ...message.cc];
+
+    // Addresses are compared without regard to case: mail to Ben@Example.com was delivered to
+    // the alias ben@example.com. Unlike Utils.emailIsEquivalent (Contact.isMe), `+tags` are
+    // significant, since an account can have aliases that differ only by tag.
+    const norm = (email: string) => (email || '').trim().toLowerCase();
 
     let result = defaultMe;
 
-    for (const aliasString of account.aliases) {
-      const alias = account.meUsingAlias(aliasString);
-      for (const recipient of [...message.to, ...message.cc]) {
-        const emailIsNotDefault = alias.email !== defaultMe.email;
-        const emailsMatch = recipient.email === alias.email;
+    for (const alias of aliases) {
+      for (const recipient of recipients) {
+        const emailIsNotDefault = norm(alias.email) !== norm(defaultMe.email);
+        const emailsMatch = norm(recipient.email) === norm(alias.email);
         const nameIsNotDefault = alias.name !== defaultMe.name;
         const namesMatch = recipient.name === alias.name;
 
@@ -425,7 +474,27 @@ class DraftFactory {
         }
       }
     }
-    return result;
+    if (result !== defaultMe) {
+      return result;
+    }
+
+    // Mail to a subaddress of an alias (sales+leads@example.com for the alias
+    // sales@example.com) was delivered to that alias, so reply from it. Reply from the
+    // configured address rather than the tagged one: providers reject or rewrite a From
+    // address that isn't set up for sending.
+    for (const recipient of recipients) {
+      if (!norm(recipient.email).includes('+')) {
+        continue;
+      }
+      const untagged = Utils.toEquivalentEmailForm(recipient.email);
+      const alias = aliases.find(
+        (a) => norm(a.email) === untagged && norm(a.email) !== norm(defaultMe.email)
+      );
+      if (alias) {
+        return alias;
+      }
+    }
+    return defaultMe;
   }
 
   _accountForNewDraft() {

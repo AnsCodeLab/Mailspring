@@ -4,6 +4,7 @@ import { QueryRange } from '../../src/flux/models/query-range';
 import { MutableQueryResultSet } from '../../src/flux/models/mutable-query-result-set';
 import { QuerySubscription } from '../../src/flux/models/query-subscription';
 import { Thread } from '../../src/flux/models/thread';
+import { Folder } from '../../src/flux/models/folder';
 import * as Utils from '../../src/flux/models/utils';
 
 describe('QuerySubscription', function QuerySubscriptionSpecs() {
@@ -251,6 +252,34 @@ describe('QuerySubscription', function QuerySubscriptionSpecs() {
           });
         });
       }));
+
+    it('runs a search query again when a thread it lists changes folder, as it may no longer match', () => {
+      const query = DatabaseStore.findAll<Thread>(Thread).search('hannover');
+      const listed = [
+        new Thread({ accountId: 'a', id: '2', lastMessageReceivedTimestamp: 2 }),
+        new Thread({ accountId: 'a', id: '1', lastMessageReceivedTimestamp: 1 }),
+      ];
+      const subscription = new QuerySubscription(query);
+      subscription._set = new MutableQueryResultSet();
+      subscription._set.addModelsInRange(listed, new QueryRange({ start: 0, end: 2 }));
+      spyOn(subscription, 'update');
+      subscription._updateInFlight = false;
+
+      subscription.applyChangeRecord({
+        objectClass: Thread.name,
+        objects: [
+          new Thread({
+            accountId: 'a',
+            id: '2',
+            lastMessageReceivedTimestamp: 2,
+            folders: [new Folder({ id: 'trash', role: 'trash' })],
+          }),
+        ],
+        type: 'persist',
+      } as any);
+
+      expect(subscription.update).toHaveBeenCalledWith({ mustRefetchEntireRange: true });
+    });
   });
 
   describe('_fetchRange', () => {
@@ -303,6 +332,48 @@ describe('QuerySubscription', function QuerySubscriptionSpecs() {
         expect(subscription._set).not.toBe(null);
         expect(subscription._set.ids()).toEqual(threads30to46.map((t) => t.id));
       });
+    });
+  });
+
+  describe('when the query fails', () => {
+    it('reports the failure and lets the next change record query again', () => {
+      const query = DatabaseStore.findAll<Thread>(Thread).where(
+        Thread.attributes.accountId.equal('a')
+      );
+      spyOn(QuerySubscription.prototype, 'update').andReturn(undefined);
+      const subscription = new QuerySubscription(query);
+      subscription._updateInFlight = true;
+
+      spyOn(DatabaseStore, 'run').andReturn(Promise.reject(new Error('no such column')));
+      let failed = null;
+      spyOn(subscription, '_onQueryFailed').andCallFake((error) => {
+        failed = error;
+      });
+
+      subscription._fetchRange(new QueryRange({ offset: 0, limit: 20 }), {
+        version: subscription._queryVersion,
+        fetchEntireModels: true,
+      });
+
+      waitsFor(() => failed !== null, 'failure to be reported', 1000);
+      runs(() => {
+        expect(failed.message).toBe('no such column');
+        expect(subscription._updateInFlight).toBe(false);
+      });
+    });
+  });
+
+  describe('_onQueryFailed', () => {
+    it('reports only the first failure of a subscription whose query keeps failing', () => {
+      spyOn(QuerySubscription.prototype, 'update').andReturn(undefined);
+      const subscription = new QuerySubscription(DatabaseStore.findAll<Thread>(Thread));
+      spyOn(AppEnv, 'reportError');
+      spyOn(console, 'warn');
+      subscription._onQueryFailed(new Error('no such table'));
+      subscription._onQueryFailed(new Error('no such table'));
+      subscription._onQueryFailed(new Error('no such table'));
+      expect((AppEnv.reportError as any).callCount).toBe(1);
+      expect((console.warn as any).callCount).toBe(2);
     });
   });
 

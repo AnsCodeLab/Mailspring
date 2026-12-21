@@ -1,0 +1,338 @@
+@import 'ui-variables';
+@import 'ui-mixins';
+
+// One class each, so a theme's own rules win.
+.settings-group-heading {
+  font-size: @font-size-large;
+  font-weight: @font-weight-semi-bold;
+  line-height: 1.3;
+  color: @text-color;
+  margin: 28px @padding-small-horizontal 8px;
+
+  &:first-child {
+    margin-top: 0;
+  }
+}
+
+.settings-group-heading-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 28px @padding-small-horizontal 8px;
+
+  &:first-child {
+    margin-top: 0;
+  }
+
+  .settings-group-heading {
+    margin: 0;
+  }
+
+  // Buttons styled as links, so Tab reaches them.
+  .btn-bare {
+    font-size: @font-size-small;
+    color: @text-color-link;
+  }
+}
+
+.settings-group-description {
+  // 2px below the heading, whose own margin leaves 8px.
+  margin: -6px @padding-small-horizontal 8px;
+}
+
+.settings-group {
+  .outlined-box();
+  border-radius: @border-radius-large;
+}
+
+.settings-group + .settings-group,
+.settings-group-footnote + .settings-group,
+.settings-notice + .settings-group,
+.settings-notice + .settings-notice {
+  margin-top: 20px;
+}
+
+.settings-row {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 36px;
+  margin: 0 @padding-small-horizontal;
+
+  & + & {
+    border-top: 1px solid fadeout(@text-color, 92%);
+  }
+}
+
+.settings-row-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.settings-row-main > .text-field {
+  flex: 1;
+}
+
+// Ends where the other rows' controls do.
+.settings-row-label + .text-field {
+  flex: 0 1 60%;
+  text-align: right;
+}
+
+// Pressing anywhere on these rows edits their text (settings-group.tsx), so the whole row, out to
+// the box's edges, has a text cursor.
+.settings-row:has(.text-field) {
+  position: relative;
+  isolation: isolate;
+  cursor: text;
+
+  &::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0 -@padding-small-horizontal;
+  }
+}
+
+.settings-row-controls {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+// A one-line label still fits the row's 36px.
+.settings-row-label {
+  padding: 7px 0;
+}
+
+// Text that can't be changed in this row. Takes only the space the label leaves.
+.settings-row-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: end;
+  color: fadeout(@text-color, 35%);
+}
+
+.settings-row-remove {
+  width: 18px;
+  height: 18px;
+  color: @text-color-very-subtle;
+  visibility: hidden;
+
+  .settings-row:hover &,
+  .settings-row:focus-within & {
+    visibility: visible;
+  }
+}
+
+// Right under the label, with the label's space below it instead.
+.settings-row-hint {
+  margin-top: -7px;
+  padding-bottom: 7px;
+}
+
+// A button ends about 2px below a one-line label, so a hint that runs under it starts lower.
+.settings-row-main:has(.btn) + .settings-row-hint {
+  margin-top: -5px;
+}
+
+.settings-row-hint-warning {
+  display: flex;
+  gap: 6px;
+
+  // Centered on the first line.
+  svg {
+    flex-shrink: 0;
+    margin-top: 1px;
+    color: darken(@color-warning, 10%);
+  }
+}
+
+.settings-notice {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: @border-radius-large;
+  font-size: @font-size-small;
+  line-height: 18px;
+  color: @text-color;
+
+  // Centered on the first line.
+  > svg {
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  strong {
+    font-weight: @font-weight-semi-bold;
+  }
+}
+
+.settings-notice-info {
+  background: fade(@color-info, 14%);
+
+  > svg {
+    color: @color-info;
+  }
+}
+
+.settings-notice-warning {
+  background: fade(@color-warning, 14%);
+
+  > svg {
+    color: darken(@color-warning, 10%);
+  }
+}
+
+// A question hanging under what it asks about. Each use sets where it and its arrow sit.
+.settings-callout {
+  position: absolute;
+  top: 100%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  margin-top: 9px;
+  padding: 6px 8px 6px 10px;
+  font-size: @font-size-small;
+  color: @text-color;
+  background: @background-primary;
+  border: 1px solid fadeout(@text-color, 85%);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+
+  b {
+    font-weight: @font-weight-semi-bold;
+  }
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: -5px;
+    width: 8px;
+    height: 8px;
+    background: inherit;
+    border-left: 1px solid fadeout(@text-color, 85%);
+    border-top: 1px solid fadeout(@text-color, 85%);
+    transform: rotate(45deg);
+  }
+
+  kbd {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 0 4px;
+    font: inherit;
+    font-size: 10.5px;
+    line-height: 14px;
+    color: fadeout(@text-color, 45%);
+    border: 1px solid fadeout(@text-color, 85%);
+    border-radius: 3px;
+    vertical-align: 1px;
+  }
+}
+
+.settings-callout-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.settings-callout-stacked {
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 340px;
+
+  > span:first-child {
+    align-self: flex-start;
+  }
+}
+
+// The description is inset like the heading; a notice lines up with the box.
+.settings-group-description > .settings-notice {
+  margin: 0 -@padding-small-horizontal;
+}
+
+.settings-group-description,
+.settings-row-hint,
+.settings-group-footnote {
+  font-size: @font-size-smaller;
+  line-height: 16px;
+  color: fadeout(@text-color, 35%);
+}
+
+.settings-group-footnote {
+  margin: 6px @padding-small-horizontal 0;
+}
+
+.settings-link-row,
+.settings-add-row,
+.settings-back-link {
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: default;
+
+  svg {
+    flex-shrink: 0;
+    transform: scaleX(1) /*rtl: scaleX(-1) */;
+  }
+}
+
+// Buttons don't stretch to the box like the other rows.
+.settings-link-row,
+.settings-add-row {
+  flex-direction: row;
+  justify-content: flex-start;
+  width: calc(100% - @padding-small-horizontal * 2);
+}
+
+.settings-link-row {
+  gap: 12px;
+  color: inherit;
+
+  svg {
+    color: fadeout(@text-color, 60%);
+  }
+}
+
+.settings-link-row-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-row-label > .tag {
+  margin-left: 8px;
+}
+
+.settings-add-row,
+.settings-back-link {
+  color: @component-active-color;
+}
+
+// The sidebar's gap between an icon and its name.
+.settings-add-row {
+  gap: @padding-small-horizontal * 0.85;
+}
+
+.settings-back-link {
+  display: inline-flex;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.settings-page-button {
+  margin-top: 28px;
+}

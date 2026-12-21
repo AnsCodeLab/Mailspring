@@ -8,6 +8,7 @@ import { webFrame } from 'electron';
 import * as Actions from '../actions';
 import MailspringStore from 'mailspring-store';
 import { Disposable } from 'event-kit';
+import { IMenuItem } from '../../menu-helpers';
 
 let Sheet = {} as SheetSet;
 let Location = {};
@@ -48,6 +49,10 @@ export interface SheetDeclaration {
   name: string;
   root: boolean;
   sidebarComponent: any;
+  /** The Back button's label on sheets pushed over this one; defaults to the mailbox name. */
+  backTitle?: () => string;
+  /** A root sheet's menu, shown in place of Thread and View while it's the root. */
+  menu?: IMenuItem;
 
   Toolbar: SheetToolbarDeclaration;
   Header: { id: string };
@@ -69,8 +74,11 @@ class WorkspaceStore extends MailspringStore {
 
   private _preferredLayoutMode: string;
   private _hiddenLocations: { [locationId: string]: SheetLocations[''] };
+  private _threadFocused = false;
   private _sheetStack: SheetDeclaration[];
+  private _stackChangeAnimates = true;
   private _shortcuts?: Disposable;
+  private _sectionLeaveGuard: (() => boolean) | null = null;
 
   constructor() {
     super();
@@ -84,6 +92,7 @@ class WorkspaceStore extends MailspringStore {
     this.listenTo(Actions.popSheet, this.popSheet);
     this.listenTo(Actions.popToRootSheet, this.popToRootSheet);
     this.listenTo(Actions.pushSheet, this.pushSheet);
+    this.listenTo(Actions.showSheetStack, this._onShowSheetStack);
 
     const { windowType } = AppEnv.getLoadSettings();
 
@@ -99,6 +108,7 @@ class WorkspaceStore extends MailspringStore {
 
     if (AppEnv.isMainWindow()) {
       this._rebuildShortcuts();
+      this.listen(() => AppEnv.menu.setSectionMenu(this.rootSheet().menu || null));
     }
   }
 
@@ -149,11 +159,34 @@ class WorkspaceStore extends MailspringStore {
     if (!sheet.root) {
       throw new Error(`Actions.selectRootSheet - ${sheet} is not registered as a root sheet.`);
     }
+    if (!this._mayLeaveSectionFor(sheet)) return;
 
     this._sheetStack = [];
     this._sheetStack.push(sheet);
-    this.trigger(this);
+    // Switching sections drops the old section's pushed sheets at once. Fading them out
+    // leaves their toolbar, re-rendered for a layout mode it has no columns in, as a blank
+    // bar over the new section's toolbar and window controls.
+    this._triggerUnanimated();
   };
+
+  _onShowSheetStack = (sheets: SheetDeclaration[]) => {
+    if (!sheets[0] || !sheets[0].root) {
+      throw new Error(`Actions.showSheetStack - the first sheet must be a root sheet.`);
+    }
+    if (!this._mayLeaveSectionFor(sheets[0])) return;
+    this._sheetStack = [...sheets];
+    this._triggerUnanimated();
+  };
+
+  // Listeners run synchronously, so the flag covers exactly this one trigger.
+  _triggerUnanimated() {
+    this._stackChangeAnimates = false;
+    try {
+      this.trigger(this);
+    } finally {
+      this._stackChangeAnimates = true;
+    }
+  }
 
   _onToggleLocationHidden = (location: SheetLocations['']) => {
     if (!location.id) {
@@ -173,6 +206,8 @@ class WorkspaceStore extends MailspringStore {
 
   _onSetFocus = ({ collection, item }) => {
     if (collection === 'thread') {
+      const changed = !!item !== this._threadFocused;
+      this._threadFocused = !!item;
       if (this.layoutMode() === 'list') {
         if (item && this.topSheet() !== Sheet.Thread) {
           this.pushSheet(Sheet.Thread);
@@ -180,6 +215,8 @@ class WorkspaceStore extends MailspringStore {
         if (!item && this.topSheet() === Sheet.Thread) {
           this.popSheet();
         }
+      } else if (changed) {
+        this.trigger(this);
       }
     }
 
@@ -239,6 +276,11 @@ class WorkspaceStore extends MailspringStore {
   Accessing Data
   */
 
+  /** The layout setup starts the first account on: Gmail as a single list, like Gmail's own. */
+  defaultLayoutModeFor(provider: string) {
+    return provider === 'gmail' ? 'list' : 'split';
+  }
+
   // Returns a {String}: The current layout mode. Either `split` or `list`
   //
   layoutMode() {
@@ -269,10 +311,36 @@ class WorkspaceStore extends MailspringStore {
     return this._sheetStack[0];
   }
 
+  /**
+   * Asked before another section is shown; returning false keeps the current one. The returned
+   * function removes it, unless another section's guard has replaced it since.
+   */
+  setSectionLeaveGuard(guard: () => boolean) {
+    this._sectionLeaveGuard = guard;
+    return () => {
+      if (this._sectionLeaveGuard === guard) this._sectionLeaveGuard = null;
+    };
+  }
+
+  mayLeaveSection() {
+    return this._sectionLeaveGuard?.() !== false;
+  }
+
+  _mayLeaveSectionFor(sheet: SheetDeclaration) {
+    return sheet === this.rootSheet() || this.mayLeaveSection();
+  }
+
   // Public: Returns an {Array<Sheet>} The stack of sheets
   //
   sheetStack() {
     return this._sheetStack;
+  }
+
+  // Public: Returns false while observers handle a stack change that should appear without
+  // the push and pop animations.
+  //
+  stackChangeAnimates() {
+    return this._stackChangeAnimates;
   }
 
   // Public: Returns an {Array} of locations that have been hidden.
@@ -282,17 +350,38 @@ class WorkspaceStore extends MailspringStore {
   }
 
   // Public: Returns a {Boolean} indicating whether the location provided is hidden.
-  // You should provide one of the WorkspaceStore.Location constant values.
+  // You should provide one of the WorkspaceStore.Location constant values. The split layouts
+  // also hide the thread sidebar while no thread is open.
   isLocationHidden(loc: { id: string } | null) {
     if (!loc) {
       return false;
     }
+    if (
+      loc === this.Location.MessageListSidebar &&
+      !this._threadFocused &&
+      this.layoutMode() !== 'list'
+    ) {
+      return true;
+    }
     return this._hiddenLocations[loc.id] != null;
+  }
+
+  isThreadFocused() {
+    return this._threadFocused;
   }
 
   /*
   Managing Sheets
   */
+
+  // Returns the location for a column, creating it if needed, so a package can register
+  // into another package's column regardless of which activates first.
+  defineLocation(col: string) {
+    if (Location[col] == null) {
+      Location[col] = { id: `${col}`, Toolbar: { id: `${col}:Toolbar` } };
+    }
+    return Location[col];
+  }
 
   // * `id` {String} The ID of the Sheet being defined.
   // * `options` {Object} If the sheet should be listed in the left sidebar,
@@ -314,6 +403,8 @@ class WorkspaceStore extends MailspringStore {
       name: options.name,
       root: options.root,
       sidebarComponent: options.sidebarComponent,
+      backTitle: options.backTitle,
+      menu: options.menu,
 
       Toolbar: {
         Left: { id: `Sheet:${id}:Toolbar:Left` },
@@ -328,10 +419,7 @@ class WorkspaceStore extends MailspringStore {
     for (const [mode, cols] of Object.entries(columns)) {
       Sheet[id].columns[mode] = [];
       for (const col of cols) {
-        if (Location[col] == null) {
-          Location[col] = { id: `${col}`, Toolbar: { id: `${col}:Toolbar` } };
-        }
-        Sheet[id].columns[mode].push(Location[col]);
+        Sheet[id].columns[mode].push(this.defineLocation(col));
       }
     }
 

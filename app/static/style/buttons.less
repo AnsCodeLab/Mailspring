@@ -62,11 +62,7 @@ body.platform-win32 {
     background-color: @btn-default-text-color;
   }
 
-  // Use 4 box shadows to create a 0.5px hairline around the button, and another
-  // for the actual shadow. Pending https://code.google.com/p/chromium/issues/detail?id=236371
-  // Yes, 1px border looks really bad on retina.
-  box-shadow: 0 0.5px 0 @btn-border-color, 0 -0.5px 0 @btn-border-color,
-    0.5px 0 0 @btn-border-color, -0.5px 0 0 @btn-border-color, 0 0.5px 1px @btn-border-color;
+  .btn-hairline();
 
   height: 1.9em;
   line-height: 1.9em;
@@ -244,5 +240,32 @@ body.platform-win32 {
       background-color: @text-color-link-active;
     }
     box-shadow: none;
+  }
+}
+
+// Buttons with no fill: a ghost gets the nav rail's when hovered or focused, a bare one only turns
+// its icon blue (in workspace.less, the toolbar's). Toolbars size both there.
+.btn-ghost,
+.btn-bare {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: @border-radius-base;
+  background: transparent;
+}
+.btn-ghost {
+  border-radius: 4px;
+  // From the button's own colour, so the fill shows on a theme's dark surfaces too. Its alpha is
+  // dropped, so a subtle grey button doesn't get a fainter fill.
+  &:hover,
+  &:focus-visible {
+    outline: none;
+    background: rgb(from currentColor r g b / 6%);
+  }
+  &[aria-pressed='true'] img.content-mask {
+    background-color: @component-active-color;
   }
 }

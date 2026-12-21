@@ -12,6 +12,20 @@ const CONFIG_DIR = '/tmp/mailspring-profile';
 describe('hardware acceleration recovery', () => {
   beforeEach(() => resetRecoveryStateForTests());
 
+  const buildFileSystem = (existing: string[]) => ({
+    existsSync: jasmine
+      .createSpy('existsSync')
+      .andCallFake((filePath: string) => existing.includes(filePath)),
+    rmSync: jasmine.createSpy('rmSync'),
+    writeFileSync: jasmine.createSpy('writeFileSync'),
+  });
+  const buildApp = () => ({
+    disableHardwareAcceleration: jasmine.createSpy('disableHardwareAcceleration'),
+    commandLine: { appendSwitch: jasmine.createSpy('appendSwitch') },
+    exit: jasmine.createSpy('exit'),
+    relaunch: jasmine.createSpy('relaunch'),
+  });
+
   describe('shouldRecoverFromEarlyRendererCrash', () => {
     const crashed = { platform: 'win32', primaryWindow: true, loaded: false, reason: 'crashed' };
 
@@ -43,6 +57,7 @@ describe('hardware acceleration recovery', () => {
   it('writes the marker and relaunches at most once', () => {
     const app = {
       disableHardwareAcceleration: jasmine.createSpy('disableHardwareAcceleration'),
+      commandLine: { appendSwitch: jasmine.createSpy('appendSwitch') },
       exit: jasmine.createSpy('exit'),
       relaunch: jasmine.createSpy('relaunch'),
     };
@@ -72,26 +87,46 @@ describe('hardware acceleration recovery', () => {
     expect(app.relaunch.callCount).toBe(1);
   });
 
-  describe('applyPersistentSoftwareRendering', () => {
-    const buildFileSystem = (existing: string[]) => ({
-      existsSync: jasmine
-        .createSpy('existsSync')
-        .andCallFake((filePath: string) => existing.includes(filePath)),
-      rmSync: jasmine.createSpy('rmSync'),
-      writeFileSync: jasmine.createSpy('writeFileSync'),
-    });
-    const buildApp = () => ({
-      disableHardwareAcceleration: jasmine.createSpy('disableHardwareAcceleration'),
-      exit: jasmine.createSpy('exit'),
-      relaunch: jasmine.createSpy('relaunch'),
+  describe('after applyPersistentSoftwareRendering', () => {
+    const crashOptions = (fileSystem: ReturnType<typeof buildFileSystem>) => ({
+      configDirPath: CONFIG_DIR,
+      loaded: false,
+      primaryWindow: true,
+      platform: 'win32',
+      reason: 'crashed',
+      fileSystem,
     });
 
+    it('leaves an early crash to the crash dialog once software rendering is in effect', () => {
+      const app = buildApp();
+      const fileSystem = buildFileSystem([softwareRenderingMarkerPath(CONFIG_DIR)]);
+      applyPersistentSoftwareRendering(app, CONFIG_DIR, 'win32', fileSystem);
+      fileSystem.writeFileSync.reset();
+
+      expect(attemptEarlyRendererCrashRecovery({ app, ...crashOptions(fileSystem) })).toBe(false);
+      expect(fileSystem.writeFileSync).not.toHaveBeenCalled();
+      expect(app.relaunch).not.toHaveBeenCalled();
+      expect(app.exit).not.toHaveBeenCalled();
+    });
+
+    it('still relaunches when the launch started without the marker', () => {
+      const app = buildApp();
+      const fileSystem = buildFileSystem([]);
+      applyPersistentSoftwareRendering(app, CONFIG_DIR, 'win32', fileSystem);
+
+      expect(attemptEarlyRendererCrashRecovery({ app, ...crashOptions(fileSystem) })).toBe(true);
+      expect(app.relaunch).toHaveBeenCalled();
+    });
+  });
+
+  describe('applyPersistentSoftwareRendering', () => {
     it('does nothing without the marker', () => {
       const app = buildApp();
       expect(applyPersistentSoftwareRendering(app, CONFIG_DIR, 'win32', buildFileSystem([]))).toBe(
         false
       );
       expect(app.disableHardwareAcceleration).not.toHaveBeenCalled();
+      expect(app.commandLine.appendSwitch).not.toHaveBeenCalled();
     });
 
     it('disables acceleration and clears Chromium caches once when the marker exists', () => {
@@ -100,6 +135,10 @@ describe('hardware acceleration recovery', () => {
 
       expect(applyPersistentSoftwareRendering(app, CONFIG_DIR, 'win32', fileSystem)).toBe(true);
       expect(app.disableHardwareAcceleration).toHaveBeenCalled();
+      expect(app.commandLine.appendSwitch.argsForCall).toEqual([
+        ['disable-gpu'],
+        ['disable-direct-composition'],
+      ]);
       expect(fileSystem.rmSync.callCount).toBe(3);
       expect(fileSystem.writeFileSync).toHaveBeenCalled();
     });

@@ -35,6 +35,8 @@ console.inspect = function consoleInspect(val) {
 
 const { app, session, protocol } = require('electron');
 const path = require('path');
+const { developerToolsAvailable } = require('../developer-tools');
+const { claimSingleInstance } = require('./single-instance');
 
 if (typeof process.setFdLimit === 'function') {
   process.setFdLimit(1024);
@@ -161,9 +163,12 @@ const parseCommandLine = argv => {
     process.stdout.write(`${version}\n`);
     process.exit(0);
   }
-  const devMode = args['dev'] || args['test'];
+  // A packaged build silently ignores both flags rather than letting a release be switched
+  // into development mode from the command line. See developerToolsAvailable().
+  const developerBuild = developerToolsAvailable();
+  const devMode = developerBuild && (args['dev'] || args['test']);
   const logFile = args['log-file'];
-  const specMode = args['test'];
+  const specMode = developerBuild && args['test'];
   const jUnitXmlPath = args['junit-xml'];
   const safeMode = args['safe'];
   const background = args['background'];
@@ -301,6 +306,16 @@ const start = () => {
         supportFetchAPI: true,
         corsEnabled: true,
       }
+    },
+    {
+      // Sandboxed Views; served per-session by view-sessions.ts. `standard` gives each
+      // View its own origin (mailspring-view://<viewId>/) so its storage is isolated.
+      scheme: 'mailspring-view',
+      privileges: {
+        standard: true,
+        secure: true,
+        supportFetchAPI: true,
+      }
     }
   ])
 
@@ -341,6 +356,17 @@ const start = () => {
     }
   }
 
+  // Since Chromium 146 (Electron 41), spellcheck ignores edits made by script, to stop pages
+  // probing the user's dictionary (crbug.com/415712674, chromium 291d50cbac). Slate inserts
+  // every keystroke itself, so without this the composer body is never spellchecked.
+  // Appending replaces the launcher's --enable-features, which is how the Flatpak turns on the
+  // secret portal its saved passwords depend on, so the launcher's features are kept.
+  const launcherFeatures = app.commandLine.getSwitchValue('enable-features');
+  app.commandLine.appendSwitch(
+    'enable-features',
+    [launcherFeatures, 'UnrestrictSpellingAndGrammarForTesting'].filter(Boolean).join(',')
+  );
+
   const options = parseCommandLine(process.argv);
   global.errorLogger = setupErrorLogger(options);
   const configDirPath = setupConfigDir(options);
@@ -356,18 +382,15 @@ const start = () => {
   }
 
   if (!options.devMode) {
-    const gotTheLock = app.requestSingleInstanceLock();
+    const gotTheLock = claimSingleInstance(app, process.argv, argv => {
+      global.application.handleLaunchOptions(parseCommandLine(argv));
+    });
 
     if (!gotTheLock) {
       console.log('Exiting because another instance of the app is already running.');
       app.exit(1);
       return;
     }
-
-    app.on('second-instance', (event, commandLine, workingDirectory) => {
-      const otherOpts = parseCommandLine(commandLine);
-      global.application.handleLaunchOptions(otherOpts);
-    });
   }
 
   setupCompileCache(configDirPath, options.devMode);
