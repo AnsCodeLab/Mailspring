@@ -12,6 +12,7 @@ import {
   SanitizeTransformer,
   localized,
 } from 'mailspring-exports';
+import { SVGIcons } from 'mailspring-component-kit';
 import { AIService, ChatMessage, isCliProvider } from './ai-service';
 import { buildChatPrompt, RetrievedSource, SenderIdentity } from './prompts';
 import { loadThreadMessages } from './thread-context';
@@ -24,6 +25,7 @@ import { SendPhase, statusForPhase, stopHighlighted } from './chat-status';
 import { getGlobalSuggestions } from './suggestions';
 import { dedupeTitles, groupByDate } from './history-utils';
 import { ChatActivityStore } from './chat-activity-store';
+import { ChatTurn, TurnAction } from './chat-turn';
 
 type Turn = { role: 'user' | 'assistant'; content: string };
 
@@ -413,7 +415,8 @@ export class AIToggleButton extends React.Component<Record<string, never>, { ope
           className={`btn btn-toolbar ai-toggle-btn ${this.state.open ? 'active' : ''}`}
           onClick={() => AppEnv.config.set(AIConfig.keys.panelOpen, !this.state.open)}
         >
-          ✨ AI
+          <SVGIcons.Sparkle size={14} />
+          AI
         </button>
       </div>
     );
@@ -1143,7 +1146,6 @@ export default class AIChatPanel extends React.Component<
         {/* Header */}
         <div className="ai-panel-header">
           <div className="ai-model-badge" title={localized('Model: %@', modelName)}>
-            <span className="ai-sparkle">✦</span>
             <div className="ai-header-info">
               {thread && (
                 <span className="ai-thread-subject">
@@ -1188,7 +1190,6 @@ export default class AIChatPanel extends React.Component<
             <div className="ai-chat-scroll" ref={this._scrollRef}>
               {!thread && turns.length === 0 && (
                 <div className="ai-empty-state">
-                  <div className="ai-empty-icon">✦</div>
                   <div className="ai-empty-title">{localized('AI Assistant')}</div>
                   <div className="ai-empty-hint">
                     {localized('Ask about your mailbox, or open a thread to chat about it.')}
@@ -1215,116 +1216,64 @@ export default class AIChatPanel extends React.Component<
                 const isLastTurn = i === turns.length - 1;
                 const isStreaming = busy && isLastTurn;
                 const canAct = t.content && !isStreaming;
+                const actions: TurnAction[] = [];
+                if (canAct) {
+                  actions.push({
+                    kind: 'copy',
+                    title: localized('Copy'),
+                    onClick: () => require('electron').clipboard.writeText(t.content),
+                  });
+                  if (t.role === 'user') {
+                    actions.push({
+                      kind: 'retry',
+                      title: localized('Retry'),
+                      onClick: () => {
+                        const newTurns = turns.slice(0, i);
+                        this.setState({ turns: newTurns }, () => this._send(t.content));
+                      },
+                    });
+                  } else if (isLastTurn) {
+                    actions.push({
+                      kind: 'retry',
+                      title: localized('Retry'),
+                      onClick: () => {
+                        const lastUser = [...turns]
+                          .slice(0, i)
+                          .reverse()
+                          .find((x) => x.role === 'user');
+                        if (!lastUser) return;
+                        const newTurns = turns.slice(0, i - 1);
+                        this.setState({ turns: newTurns }, () => this._send(lastUser.content));
+                      },
+                    });
+                  }
+                }
+                const canDraft = canAct && t.role === 'assistant' && thread;
                 return (
-                  <div key={i} className={`ai-turn ${t.role}`}>
-                    {t.role === 'assistant' && <span className="ai-avatar">✦</span>}
-                    <div className="ai-turn-body">
-                      <div className="ai-bubble">
-                        {t.role === 'assistant' ? (
-                          <>
-                            {t.content ? renderMarkdown(t.content) : null}
-                            {isStreaming && !t.content && (
-                              <span className="ai-status-text">
-                                {statusForPhase(
-                                  this.state.sendPhase,
-                                  Math.floor((this.state.nowTick - this.state.sendStartedAt) / 1000)
-                                )}
-                              </span>
+                  <ChatTurn
+                    key={i}
+                    role={t.role}
+                    actions={actions}
+                    draftLabel={canDraft ? localized('Use as draft reply') : undefined}
+                    onDraft={canDraft ? () => this._draftReply(t.content) : undefined}
+                  >
+                    {t.role === 'assistant' ? (
+                      <>
+                        {t.content ? renderMarkdown(t.content) : null}
+                        {isStreaming && !t.content && (
+                          <span className="ai-status-text">
+                            {statusForPhase(
+                              this.state.sendPhase,
+                              Math.floor((this.state.nowTick - this.state.sendStartedAt) / 1000)
                             )}
-                            {isStreaming && <span className="ai-cursor">▊</span>}
-                          </>
-                        ) : (
-                          t.content || '​'
+                          </span>
                         )}
-                      </div>
-                      {canAct && t.role === 'assistant' && thread && (
-                        <button
-                          className="ai-bubble-draft-btn"
-                          onClick={() => this._draftReply(t.content)}
-                        >
-                          {localized('Use as draft reply')}
-                        </button>
-                      )}
-                    </div>
-                    {canAct && (
-                      <div className="ai-turn-actions">
-                        <button
-                          className="ai-turn-action-btn"
-                          title={localized('Copy')}
-                          onClick={() => require('electron').clipboard.writeText(t.content)}
-                        >
-                          <svg
-                            width="13"
-                            height="13"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <rect x="9" y="9" width="13" height="13" rx="2" />
-                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                          </svg>
-                        </button>
-                        {t.role === 'user' && (
-                          <button
-                            className="ai-turn-action-btn"
-                            title={localized('Retry')}
-                            onClick={() => {
-                              const newTurns = turns.slice(0, i);
-                              this.setState({ turns: newTurns }, () => this._send(t.content));
-                            }}
-                          >
-                            <svg
-                              width="13"
-                              height="13"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            >
-                              <polyline points="1 4 1 10 7 10" />
-                              <path d="M3.51 15a9 9 0 1 0 .49-4.91" />
-                            </svg>
-                          </button>
-                        )}
-                        {t.role === 'assistant' && isLastTurn && (
-                          <button
-                            className="ai-turn-action-btn"
-                            title={localized('Retry')}
-                            onClick={() => {
-                              const lastUser = [...turns]
-                                .slice(0, i)
-                                .reverse()
-                                .find((x) => x.role === 'user');
-                              if (!lastUser) return;
-                              const newTurns = turns.slice(0, i - 1);
-                              this.setState({ turns: newTurns }, () =>
-                                this._send(lastUser.content)
-                              );
-                            }}
-                          >
-                            <svg
-                              width="13"
-                              height="13"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            >
-                              <polyline points="1 4 1 10 7 10" />
-                              <path d="M3.51 15a9 9 0 1 0 .49-4.91" />
-                            </svg>
-                          </button>
-                        )}
-                      </div>
+                        {isStreaming && <span className="ai-cursor">▊</span>}
+                      </>
+                    ) : (
+                      t.content || '​'
                     )}
-                  </div>
+                  </ChatTurn>
                 );
               })}
               {citedSources.length > 0 && (
@@ -1401,7 +1350,7 @@ export default class AIChatPanel extends React.Component<
               <div className="ai-input-row">
                 {busy ? (
                   <button
-                    className={`ai-send-btn cancel${
+                    className={`btn ai-send-btn cancel${
                       stopHighlighted(
                         this.state.sendPhase,
                         Math.floor((this.state.nowTick - this.state.sendStartedAt) / 1000)
@@ -1415,7 +1364,7 @@ export default class AIChatPanel extends React.Component<
                   </button>
                 ) : (
                   <button
-                    className="ai-send-btn"
+                    className={`btn ai-send-btn${input.trim() ? '' : ' btn-disabled'}`}
                     onClick={() => this._send()}
                     disabled={!input.trim()}
                   >

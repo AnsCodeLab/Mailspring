@@ -1,5 +1,32 @@
 @import 'ui-variables';
 
+// Type scale for the assistant UI. Both steps derive from the theme's base size, so
+// they follow the theme and the user's font settings; nothing is smaller than
+// @font-size-smaller (12px at the default size).
+@ai-font-body: @font-size;
+@ai-font-secondary: @font-size-smaller;
+@ai-font-title: @font-size;
+
+@ai-turn-gap: 16px;
+@ai-panel-padding: 16px;
+
+// Quiet secondary button used for suggestion and follow-up chips.
+.ai-quiet-chip() {
+  text-align: left;
+  padding: 6px 10px;
+  border-radius: 4px;
+  border: 1px solid @border-color-divider;
+  background: transparent;
+  color: @text-color;
+  font-size: @ai-font-body;
+  line-height: 1.4;
+  cursor: pointer;
+
+  &:hover {
+    background: color-mix(in srgb, @text-color 7%, @background-primary);
+  }
+}
+
 // ─── Preferences ───────────────────────────────────────────────────────────────
 
 .container-ai-assistant {
@@ -7,12 +34,12 @@
     margin-bottom: 24px;
 
     h2 {
-      font-size: 15px;
+      font-size: @font-size-large;
       font-weight: 700;
       margin: 0 0 14px;
     }
     h3 {
-      font-size: 13px;
+      font-size: @font-size;
       font-weight: 600;
       margin: 0 0 10px;
       color: @text-color;
@@ -24,7 +51,7 @@
     display: block;
     margin-bottom: 10px;
     color: @text-color;
-    font-size: 13px;
+    font-size: @font-size;
 
     input[type='text'],
     input[type='password'],
@@ -49,7 +76,7 @@
   button {
     flex: 1;
     padding: 5px 8px;
-    font-size: 12px;
+    font-size: @ai-font-secondary;
     border: 1px solid @border-color-primary;
     background: transparent;
     color: @text-color-subtle;
@@ -66,9 +93,9 @@
     }
 
     &.active {
-      background: var(--accent-primary, #6366f1);
+      background: @accent-primary;
       color: white;
-      border-color: var(--accent-primary, #6366f1);
+      border-color: @accent-primary;
     }
 
     &:not(.active):hover {
@@ -86,7 +113,7 @@
   background: rgba(0, 0, 0, 0.04);
   border: 1px solid @input-border-color;
   border-radius: 4px;
-  font-size: 13px;
+  font-size: @font-size;
   color: @text-color-subtle;
   font-variant-numeric: tabular-nums;
 }
@@ -94,7 +121,12 @@
 // ─── AI Toggle toolbar button ──────────────────────────────────────────────────
 
 .ai-toggle-btn {
-  font-size: 14px;
+  font-size: @font-size;
+
+  svg {
+    vertical-align: -2px;
+    margin-right: 4px;
+  }
   opacity: 0.6;
   transition:
     opacity 0.15s,
@@ -105,7 +137,7 @@
   }
   &.active {
     opacity: 1;
-    color: var(--accent-primary, #6366f1);
+    color: @accent-primary;
   }
 }
 
@@ -123,62 +155,25 @@
 
   .item {
     padding: 7px 14px;
-    font-size: 13px;
+    font-size: @font-size;
     color: @text-color;
     cursor: pointer;
     white-space: nowrap;
     transition: background 0.1s;
 
     &:hover {
-      background: color-mix(in srgb, var(--accent-primary, #6366f1) 10%, @background-primary);
-      color: var(--accent-primary, #6366f1);
+      background: color-mix(in srgb, @accent-primary 10%, @background-primary);
+      color: @accent-primary;
     }
   }
 
   .note {
-    font-size: 10px;
+    font-size: @ai-font-secondary;
     color: @text-color-subtle;
     padding: 6px 10px 4px;
     border-top: 1px solid @border-color-divider;
     margin-top: 4px;
     white-space: normal;
-  }
-}
-
-// ─── Reopen tab (shown when panel is closed) ──────────────────────────────────
-
-.ai-panel-reopen-tab {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 26px;
-  flex-shrink: 0;
-  height: 100%;
-  background: @background-primary;
-  border: none;
-  border-left: 1px solid @border-color-divider;
-  cursor: pointer;
-  color: @text-color-subtle;
-  padding: 0;
-
-  .ai-tab-icon {
-    font-size: 13px;
-    color: var(--accent-primary, #6366f1);
-  }
-  .ai-tab-label {
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.05em;
-    writing-mode: vertical-rl;
-    text-orientation: mixed;
-    transform: rotate(180deg);
-  }
-
-  &:hover {
-    color: @text-color;
-    background: @component-active-bg;
   }
 }
 
@@ -193,7 +188,7 @@
   cursor: ew-resize;
   z-index: 10;
   &:hover {
-    background: color-mix(in srgb, var(--accent-primary, #6366f1) 25%, transparent);
+    background: color-mix(in srgb, @accent-primary 25%, transparent);
   }
 }
 
@@ -206,7 +201,7 @@
   background: @background-primary;
   border-left: 1px solid @border-color-divider;
   box-shadow: -2px 0 8px rgba(0, 0, 0, 0.08);
-  font-size: 13px;
+  font-size: @ai-font-body;
   overflow: hidden;
 }
 
@@ -216,29 +211,18 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 10px 8px 14px;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--accent-primary, #6366f1) 8%, @background-secondary),
-    @background-secondary
-  );
+  padding: 8px 10px 8px @ai-panel-padding;
+  background: @background-secondary;
   border-bottom: 1px solid @border-color-divider;
   flex-shrink: 0;
-  min-height: 40px;
+  min-height: 44px;
 
   .ai-model-badge {
     display: flex;
     align-items: center;
-    gap: 5px;
     flex: 0 1 auto;
     overflow: hidden;
     min-width: 0;
-
-    .ai-sparkle {
-      font-size: 13px;
-      color: var(--accent-primary, #6366f1);
-      flex-shrink: 0;
-    }
 
     .ai-header-info {
       display: flex;
@@ -247,7 +231,7 @@
       min-width: 0;
 
       .ai-thread-subject {
-        font-size: 12px;
+        font-size: @ai-font-title;
         font-weight: 600;
         color: @text-color;
         overflow: hidden;
@@ -256,9 +240,8 @@
         line-height: 1.3;
       }
       .ai-model-name {
-        font-size: 10px;
-        font-weight: 500;
-        color: @text-color-very-subtle;
+        font-size: @ai-font-secondary;
+        color: @text-color-subtle;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -275,39 +258,6 @@
     margin-left: auto;
   }
 
-  .ai-scope-toggle {
-    display: flex;
-    background: @background-primary;
-    border: 1px solid @border-color-divider;
-    border-radius: 6px;
-    overflow: hidden;
-    flex-shrink: 0;
-    margin-right: 4px;
-
-    .ai-scope-btn {
-      font-size: 11px;
-      font-weight: 500;
-      padding: 3px 9px;
-      border: none;
-      background: none;
-      color: @text-color-subtle;
-      cursor: pointer;
-      transition:
-        background 0.12s,
-        color 0.12s;
-
-      &.active {
-        background: var(--accent-primary, #6366f1);
-        color: #fff;
-        border-radius: 4px;
-      }
-      &:not(.active):hover {
-        background: @background-secondary;
-        color: @text-color;
-      }
-    }
-  }
-
   .ai-clear-btn,
   .ai-close-btn {
     flex-shrink: 0;
@@ -318,13 +268,10 @@
     justify-content: center;
     border: none;
     background: none;
-    color: @text-color-very-subtle;
+    color: @text-color-subtle;
     cursor: pointer;
     border-radius: 5px;
-    font-size: 13px;
-    transition:
-      background 0.12s,
-      color 0.12s;
+    font-size: @font-size;
 
     &:hover {
       background: @background-tertiary;
@@ -338,10 +285,10 @@
 .ai-chat-scroll {
   flex: 1;
   overflow-y: auto;
-  padding: 12px 12px 6px;
+  padding: @ai-panel-padding;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: @ai-turn-gap;
 
   // Empty state
   .ai-empty-state {
@@ -351,139 +298,67 @@
     justify-content: center;
     flex: 1;
     gap: 8px;
-    padding: 40px 20px;
-    color: @text-color-very-subtle;
+    padding: 40px 4px;
+    color: @text-color-subtle;
     text-align: center;
 
-    .ai-empty-icon {
-      font-size: 32px;
-      opacity: 0.3;
-      color: var(--accent-primary, #6366f1);
-    }
     .ai-empty-title {
-      font-size: 15px;
+      font-size: @font-size-large;
       font-weight: 600;
-      color: @text-color-subtle;
+      color: @text-color;
     }
     .ai-empty-hint {
-      font-size: 12px;
+      font-size: @ai-font-secondary;
     }
   }
 
   // Suggestion chips
   .ai-suggestions {
     display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 8px 0;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 0;
     width: 100%;
 
     .ai-suggestion-chip {
-      text-align: left;
-      padding: 9px 13px;
-      border-radius: 10px;
-      border: 1px solid @border-color-divider;
-      background: @background-primary;
-      color: @text-color;
-      font-size: 12px;
-      cursor: pointer;
-      transition:
-        background 0.12s,
-        border-color 0.12s,
-        transform 0.1s;
-
-      &:hover {
-        background: color-mix(in srgb, var(--accent-primary, #6366f1) 6%, @background-primary);
-        border-color: color-mix(in srgb, var(--accent-primary, #6366f1) 40%, @border-color-divider);
-        transform: translateX(2px);
-      }
+      .ai-quiet-chip();
     }
   }
 
-  // Turn bubbles
+  // Turns. Assistant replies are plain text at full panel width; user messages sit in a
+  // right-aligned bubble with a theme-derived tint.
   .ai-turn {
-    display: flex;
-    align-items: flex-start;
-    gap: 7px;
-    animation: ai-turn-in 0.18s ease;
+    display: block;
+    position: relative;
+    min-width: 0;
+    animation: ai-turn-in 0.15s ease;
 
     &.user {
-      flex-direction: row-reverse;
+      align-self: flex-end;
+      max-width: 85%;
 
       .ai-bubble {
-        background: color-mix(in srgb, var(--accent-primary, #6366f1) 14%, @background-primary);
-        border: 1px solid
-          color-mix(in srgb, var(--accent-primary, #6366f1) 28%, @border-color-divider);
-        border-radius: 14px 14px 4px 14px;
-        color: @text-color;
+        background: color-mix(in srgb, @text-color 7%, @background-primary);
+        border-radius: 8px;
+        padding: 8px 12px;
+      }
+      .ai-turn-footer {
+        justify-content: flex-end;
       }
     }
 
     &.assistant {
-      .ai-avatar {
-        flex-shrink: 0;
-        width: 24px;
-        height: 24px;
-        border-radius: 50%;
-        background: linear-gradient(
-          135deg,
-          color-mix(in srgb, var(--accent-primary, #6366f1) 20%, @background-secondary),
-          @background-secondary
-        );
-        border: 1px solid
-          color-mix(in srgb, var(--accent-primary, #6366f1) 20%, @border-color-divider);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 11px;
-        color: var(--accent-primary, #6366f1);
-        margin-top: 2px;
-      }
-
-      .ai-bubble {
-        background: @background-secondary;
-        border-radius: 4px 14px 14px 14px;
-        border: 1px solid @border-color-divider;
-        color: @text-color;
-      }
+      width: 100%;
     }
 
-    // Column wrapper: holds the bubble + the per-turn "Use as draft reply" button
     .ai-turn-body {
       min-width: 0;
-      max-width: calc(100% - 34px);
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .ai-bubble-draft-btn {
-      align-self: flex-start;
-      font-size: 11px;
-      padding: 0 8px;
-      line-height: 20px;
-      border: 1px solid @border-color-divider;
-      border-radius: 4px;
-      background: transparent;
-      color: @text-color-subtle;
-      cursor: pointer;
-      opacity: 0;
-      transition: opacity 0.15s;
-      flex-shrink: 0;
-      &:hover {
-        color: var(--accent-primary, #6366f1);
-        border-color: var(--accent-primary, #6366f1);
-        background: color-mix(in srgb, var(--accent-primary, #6366f1) 8%, @background-secondary);
-      }
-    }
-    &:hover .ai-bubble-draft-btn {
-      opacity: 1;
     }
 
     .ai-bubble {
-      padding: 9px 13px;
-      font-size: 13px;
-      line-height: 1.6;
+      font-size: @ai-font-body;
+      line-height: 1.5;
+      color: @text-color;
       word-wrap: break-word;
       max-width: 100%;
       user-select: text;
@@ -595,59 +470,84 @@
       .ai-cursor {
         display: inline-block;
         animation: ai-blink 0.9s step-end infinite;
-        color: var(--accent-primary, #6366f1);
+        color: @text-color-subtle;
         margin-left: 1px;
       }
 
       .ai-status-text {
         font-style: italic;
-        font-size: 12px;
+        font-size: @ai-font-secondary;
         color: @text-color-subtle;
         margin-right: 4px;
       }
     }
 
-    // Copy / Retry action buttons — hidden until turn is hovered
+    // Copy / retry / draft actions. The row is positioned inside the gap below the turn and
+    // takes no layout space, so bubble-to-bubble spacing is @ai-turn-gap whether or not a
+    // turn has actions (a streaming turn has none) and nothing shifts when streaming ends.
+    // Its buttons are taller than the gap and overflow it symmetrically; the row ignores
+    // the pointer until the turn is hovered or focused so it never blocks the next turn.
+
+    .ai-turn-footer {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      z-index: 1;
+      height: @ai-turn-gap;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.15s;
+    }
+    &:hover .ai-turn-footer,
+    &:focus-within .ai-turn-footer {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .ai-bubble-draft-btn {
+      font-size: @ai-font-secondary;
+      padding: 0 8px;
+      line-height: 18px;
+      border: 1px solid @border-color-divider;
+      border-radius: 4px;
+      background: transparent;
+      color: @text-color-subtle;
+      cursor: pointer;
+      &:hover {
+        color: @text-color;
+        background: @background-secondary;
+      }
+    }
+
     .ai-turn-actions {
       display: flex;
-      flex-direction: column;
-      gap: 3px;
-      opacity: 0;
-      transition: opacity 0.15s;
-      flex-shrink: 0;
-      align-self: center;
-    }
-    &:hover .ai-turn-actions {
-      opacity: 1;
+      gap: 2px;
     }
 
     .ai-turn-action-btn {
-      width: 26px;
-      height: 26px;
+      width: 20px;
+      height: 20px;
       display: flex;
       align-items: center;
       justify-content: center;
-      border: 1px solid @border-color-divider;
-      background: @background-primary;
+      border: none;
+      background: transparent;
       color: @text-color-subtle;
-      border-radius: 6px;
+      border-radius: 4px;
       cursor: pointer;
       padding: 0;
-      transition:
-        background 0.12s,
-        color 0.12s,
-        border-color 0.12s,
-        box-shadow 0.12s;
 
       svg {
         display: block;
       }
 
       &:hover {
-        background: color-mix(in srgb, var(--accent-primary, #6366f1) 10%, @background-primary);
-        color: var(--accent-primary, #6366f1);
-        border-color: color-mix(in srgb, var(--accent-primary, #6366f1) 35%, @border-color-divider);
-        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+        background: @background-secondary;
+        color: @text-color;
       }
     }
   }
@@ -656,38 +556,33 @@
   .ai-sources {
     display: flex;
     flex-wrap: wrap;
-    gap: 5px;
+    gap: 8px;
     align-items: center;
     padding: 8px 0 2px;
     border-top: 1px solid @border-color-divider;
 
     .ai-sources-label {
-      font-size: 11px;
-      color: @text-color-very-subtle;
+      font-size: @ai-font-secondary;
+      color: @text-color-subtle;
       font-weight: 500;
       width: 100%;
-      margin-bottom: 2px;
     }
     .ai-source-chip {
-      font-size: 11px;
-      padding: 3px 9px;
-      border-radius: 10px;
+      font-size: @ai-font-secondary;
+      padding: 3px 8px;
+      border-radius: 4px;
       border: 1px solid @border-color-divider;
-      background: @background-primary;
+      background: transparent;
       color: @text-color-subtle;
       cursor: pointer;
-      transition:
-        background 0.12s,
-        color 0.12s;
       max-width: 100%;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
 
       &:hover {
-        background: color-mix(in srgb, var(--accent-primary, #6366f1) 10%, @background-primary);
+        background: @background-secondary;
         color: @text-color;
-        border-color: color-mix(in srgb, var(--accent-primary, #6366f1) 30%, @border-color-divider);
       }
     }
   }
@@ -698,34 +593,13 @@
 .ai-followup-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px 12px 4px;
+  gap: 8px;
+  padding: 8px @ai-panel-padding 4px;
   flex-shrink: 0;
 
   .ai-followup-chip {
-    padding: 5px 11px;
-    border-radius: 20px;
-    border: 1px solid color-mix(in srgb, var(--accent-primary, #6366f1) 35%, @border-color-divider);
-    background: color-mix(in srgb, var(--accent-primary, #6366f1) 6%, @background-primary);
-    color: color-mix(in srgb, var(--accent-primary, #6366f1) 80%, @text-color);
-    font-size: 11.5px;
-    cursor: pointer;
-    white-space: nowrap;
-    transition:
-      background 0.12s,
-      border-color 0.12s,
-      transform 0.08s;
+    .ai-quiet-chip();
     animation: ai-turn-in 0.15s ease;
-
-    &:hover {
-      background: color-mix(in srgb, var(--accent-primary, #6366f1) 14%, @background-primary);
-      border-color: color-mix(in srgb, var(--accent-primary, #6366f1) 55%, @border-color-divider);
-      transform: translateY(-1px);
-    }
-
-    &:active {
-      transform: translateY(0);
-    }
   }
 }
 
@@ -733,12 +607,12 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 12px 6px;
-  padding: 5px 10px;
-  border-radius: 8px;
-  font-size: 11px;
-  background: color-mix(in srgb, var(--accent-primary, #6366f1) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent-primary, #6366f1) 25%, transparent);
+  margin: 0 @ai-panel-padding 8px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  font-size: @ai-font-secondary;
+  background: @background-secondary;
+  border: 1px solid @border-color-divider;
   color: @text-color;
 
   .ai-thread-chip-label {
@@ -754,7 +628,7 @@
   .ai-thread-chip-new {
     border: none;
     background: none;
-    color: var(--accent-primary, #6366f1);
+    color: @accent-primary;
     font-weight: 600;
     cursor: pointer;
     padding: 0;
@@ -768,41 +642,10 @@
   }
 }
 
-// ─── Footer ────────────────────────────────────────────────────────────────────
-
-.ai-chat-actions {
-  padding: 6px 12px;
-  border-top: 1px solid @border-color-divider;
-  display: flex;
-  justify-content: flex-end;
-  flex-shrink: 0;
-  background: @background-primary;
-
-  .ai-action-btn {
-    font-size: 12px;
-    font-weight: 500;
-    padding: 5px 14px;
-    border-radius: 6px;
-    border: 1px solid color-mix(in srgb, var(--accent-primary, #6366f1) 40%, @border-color-divider);
-    background: color-mix(in srgb, var(--accent-primary, #6366f1) 8%, @background-primary);
-    color: var(--accent-primary, #6366f1);
-    cursor: pointer;
-    transition:
-      background 0.12s,
-      border-color 0.12s;
-
-    &:hover:not(:disabled) {
-      background: color-mix(in srgb, var(--accent-primary, #6366f1) 14%, @background-primary);
-    }
-    &:disabled {
-      opacity: 0.4;
-      cursor: default;
-    }
-  }
-}
+// ─── Input ─────────────────────────────────────────────────────────────────────
 
 .ai-chat-input {
-  padding: 8px 10px 10px;
+  padding: 8px @ai-panel-padding @ai-panel-padding;
   border-top: 1px solid @border-color-divider;
   flex-shrink: 0;
   background: @background-primary;
@@ -810,10 +653,10 @@
   textarea {
     width: 100%;
     resize: none;
-    font-size: 13px;
-    padding: 8px 11px;
+    font-size: @ai-font-body;
+    padding: 8px 10px;
     box-sizing: border-box;
-    border-radius: 10px;
+    border-radius: 6px;
     border: 1px solid @border-color-divider;
     font-family: inherit;
     line-height: 1.5;
@@ -825,51 +668,33 @@
 
     &:focus {
       outline: none;
-      border-color: var(--accent-primary, #6366f1);
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-primary, #6366f1) 18%, transparent);
+      border-color: @accent-primary;
+      box-shadow: 0 0 0 2px color-mix(in srgb, @accent-primary 18%, transparent);
     }
     &:disabled {
       opacity: 0.5;
     }
   }
 
+  // Send and Stop use the app's standard `btn`; the disabled look is `btn-disabled`.
   .ai-input-row {
     display: flex;
     justify-content: flex-end;
-    margin-top: 6px;
+    margin-top: 8px;
 
     .ai-send-btn {
-      font-size: 12px;
-      font-weight: 600;
-      padding: 6px 18px;
-      border-radius: 8px;
-      border: none;
-      background: var(--accent-primary, #6366f1);
-      color: #fff;
-      cursor: pointer;
-      transition:
-        filter 0.12s,
-        opacity 0.12s;
-      letter-spacing: 0.02em;
+      font-size: @ai-font-body;
+      min-width: 72px;
 
       &:disabled {
-        opacity: 0.35;
         cursor: default;
       }
-      &:hover:not(:disabled) {
-        filter: brightness(1.1);
-      }
 
-      &.cancel {
-        background: @background-secondary;
-        color: @text-color;
-        border: 1px solid @border-color-divider;
-        font-weight: 500;
-      }
-
+      // Stop turns into a flat danger button once the request looks stuck.
       &.cancel.urgent {
-        border-color: var(--color-danger, #d9534f);
-        color: var(--color-danger, #d9534f);
+        background: @color-danger;
+        border-color: @color-danger;
+        color: #fff;
       }
     }
   }
@@ -878,13 +703,13 @@
 // ─── Email countdown card ─────────────────────────────────────────────────────
 
 .ai-pending-email {
-  margin: 4px 10px 6px;
-  border: 1px solid color-mix(in srgb, var(--accent-primary, #6366f1) 45%, @border-color-divider);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--accent-primary, #6366f1) 7%, @background-primary);
+  margin: 4px @ai-panel-padding 8px;
+  border: 1px solid @border-color-divider;
+  border-radius: 6px;
+  background: @background-secondary;
   padding: 10px 12px;
   flex-shrink: 0;
-  animation: ai-turn-in 0.18s ease;
+  animation: ai-turn-in 0.15s ease;
 
   .ai-pending-email-header {
     display: flex;
@@ -906,14 +731,14 @@
       }
       .ai-countdown-ring {
         fill: none;
-        stroke: var(--accent-primary, #6366f1);
+        stroke: @accent-primary;
         stroke-width: 3;
         stroke-linecap: round;
         transition: stroke-dasharray 0.8s linear;
       }
       .ai-countdown-num {
         fill: @text-color;
-        font-size: 11px;
+        font-size: @ai-font-secondary;
         font-weight: 700;
         font-family: inherit;
       }
@@ -923,7 +748,7 @@
   .ai-pending-email-info {
     flex: 1;
     min-width: 0;
-    font-size: 12px;
+    font-size: @ai-font-secondary;
     color: @text-color;
 
     .ai-pending-email-to,
@@ -941,7 +766,7 @@
   }
 
   .ai-pending-email-preview {
-    font-size: 11.5px;
+    font-size: @ai-font-secondary;
     color: @text-color-subtle;
     background: color-mix(in srgb, @text-color 5%, @background-primary);
     border-radius: 6px;
@@ -962,7 +787,7 @@
     button {
       border-radius: 6px;
       padding: 5px 12px;
-      font-size: 12px;
+      font-size: @ai-font-secondary;
       font-family: inherit;
       cursor: pointer;
       border: none;
@@ -979,7 +804,7 @@
     }
 
     .ai-pending-send-now {
-      background: var(--accent-primary, #6366f1);
+      background: @accent-primary;
       color: #fff;
       font-weight: 600;
     }
@@ -1003,6 +828,8 @@
 }
 
 // ─── Animations ───────────────────────────────────────────────────────────────
+// Only the streaming cursor blink and a short opacity fade-in for new turns remain;
+// both are switched off under prefers-reduced-motion.
 
 @keyframes ai-blink {
   0%,
@@ -1017,38 +844,23 @@
 @keyframes ai-turn-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
-@keyframes ai-badge-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.3;
-  }
-}
-
-@keyframes ai-assist-bounce {
-  0%,
-  60%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.4;
-  }
-  30% {
-    transform: translateY(-3px);
-    opacity: 1;
+@media (prefers-reduced-motion: reduce) {
+  .ai-chat-scroll .ai-turn,
+  .ai-chat-scroll .ai-turn .ai-bubble .ai-cursor,
+  .ai-followup-chips .ai-followup-chip,
+  .ai-pending-email {
+    animation: none;
   }
 }
 
 // ─── Composer AI assist button (busy indicator) ────────────────────────────────
+// Three static dots: busy state without motion.
 
 .ai-assist-spinner {
   display: inline-flex;
@@ -1062,32 +874,25 @@
     height: 4px;
     border-radius: 50%;
     background: currentColor;
-    animation: ai-assist-bounce 1s ease-in-out infinite;
-
-    &:nth-child(2) {
-      animation-delay: 0.15s;
-    }
-    &:nth-child(3) {
-      animation-delay: 0.3s;
-    }
   }
 }
 
 // ─── Thread list chat badge ────────────────────────────────────────────────────
+// Hollow ring: the thread has chat history. Solid dot: a reply is being generated.
 
 .ai-thread-badge {
-  display: inline-flex;
-  align-items: center;
-  font-size: 9px;
-  color: var(--accent-primary, #6366f1);
-  opacity: 0.45;
-  line-height: 1;
-  margin-left: 2px;
-  transition: opacity 0.15s;
+  display: inline-block;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  margin-left: 4px;
+  border: 1.5px solid @accent-primary;
+  border-radius: 50%;
+  background: transparent;
+  flex-shrink: 0;
 
   &.active {
-    opacity: 1;
-    animation: ai-badge-pulse 1.4s ease-in-out infinite;
+    background: @accent-primary;
   }
 }
 
@@ -1105,7 +910,7 @@
   color: @text-color-very-subtle;
   cursor: pointer;
   border-radius: 5px;
-  font-size: 14px;
+  font-size: @font-size;
   transition:
     background 0.12s,
     color 0.12s;
@@ -1129,8 +934,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 14px 8px;
-  font-size: 12px;
+  padding: 10px @ai-panel-padding 8px;
+  font-size: @ai-font-secondary;
   font-weight: 600;
   color: @text-color;
   border-bottom: 1px solid @border-color-divider;
@@ -1144,8 +949,8 @@
 .ai-history-filter {
   margin: 8px 12px 2px;
   padding: 5px 10px;
-  font-size: 12px;
-  border-radius: 8px;
+  font-size: @ai-font-secondary;
+  border-radius: 6px;
   border: 1px solid @input-border-color;
   background: @background-primary;
   color: @text-color;
@@ -1153,8 +958,8 @@
 }
 
 .ai-history-group-label {
-  padding: 8px 14px 2px;
-  font-size: 10px;
+  padding: 8px @ai-panel-padding 2px;
+  font-size: @ai-font-secondary;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -1165,7 +970,7 @@
   padding: 32px 16px;
   text-align: center;
   color: @text-color-subtle;
-  font-size: 13px;
+  font-size: @font-size;
 }
 
 .ai-history-list {
@@ -1175,7 +980,7 @@
 }
 
 .ai-history-item {
-  padding: 10px 14px;
+  padding: 10px @ai-panel-padding;
   border-bottom: 1px solid @border-color-divider;
   cursor: pointer;
   &:last-child {
@@ -1194,7 +999,7 @@
 }
 
 .ai-history-subject {
-  font-size: 13px;
+  font-size: @font-size;
   font-weight: 500;
   color: @text-color;
   overflow: hidden;
@@ -1204,13 +1009,13 @@
 }
 
 .ai-history-date {
-  font-size: 11px;
+  font-size: @ai-font-secondary;
   color: @text-color-subtle;
   flex-shrink: 0;
 }
 
 .ai-history-preview {
-  font-size: 12px;
+  font-size: @ai-font-secondary;
   color: @text-color-subtle;
   overflow: hidden;
   display: -webkit-box;
@@ -1227,7 +1032,7 @@
 }
 
 .ai-history-turns {
-  font-size: 11px;
+  font-size: @ai-font-secondary;
   color: @text-color-subtle;
 }
 
@@ -1237,7 +1042,7 @@
 }
 
 .ai-history-resume-btn {
-  font-size: 11px;
+  font-size: @ai-font-secondary;
   padding: 2px 10px;
   border-radius: 10px;
   border: 1px solid @input-border-color;
@@ -1250,18 +1055,18 @@
 }
 
 .ai-history-delete-btn {
-  font-size: 11px;
+  font-size: @ai-font-secondary;
   padding: 2px 10px;
   border-radius: 10px;
   border: 1px solid @input-border-color;
   background: none;
-  color: var(--color-danger, #d9534f);
+  color: @color-danger;
   cursor: pointer;
   opacity: 0;
   transition: opacity 0.12s;
   &:hover {
-    background: color-mix(in srgb, var(--color-danger, #d9534f) 12%, transparent);
-    border-color: var(--color-danger, #d9534f);
+    background: color-mix(in srgb, @color-danger 12%, transparent);
+    border-color: @color-danger;
   }
 }
 
@@ -1271,18 +1076,22 @@
 
 .ai-history-clear-all-btn {
   margin-left: auto;
-  font-size: 11px;
+  font-size: @ai-font-secondary;
   font-weight: 400;
   padding: 2px 10px;
   border-radius: 10px;
   border: 1px solid @input-border-color;
   background: none;
-  color: var(--color-danger, #d9534f);
+  color: @color-danger;
   cursor: pointer;
   &:hover {
-    background: color-mix(in srgb, var(--color-danger, #d9534f) 12%, transparent);
-    border-color: var(--color-danger, #d9534f);
+    background: color-mix(in srgb, @color-danger 12%, transparent);
+    border-color: @color-danger;
   }
+}
+
+.ai-adv-summary {
+  color: @accent-primary;
 }
 
 .ai-adv-chevron {
