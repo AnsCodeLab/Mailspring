@@ -436,6 +436,7 @@ export default class AIPreferences extends React.Component<
             >
               <option value="api">{localized('OpenAI-compatible API')}</option>
               <option value="claude-cli">{localized('Claude CLI (subscription, local)')}</option>
+              <option value="omp-cli">{localized('omp CLI (local)')}</option>
               <option value="cursor-cli">{localized('Cursor CLI (subscription, local)')}</option>
               <option value="antigravity-cli">{localized('Antigravity CLI (local)')}</option>
               <option value="gemini-cli">{localized('Gemini CLI (local)')}</option>
@@ -510,6 +511,79 @@ export default class AIPreferences extends React.Component<
                 )}
               </label>
             </>
+          ) : AIConfig.getProvider() === 'omp-cli' ? (
+            // Keyed so switching from another provider remounts the path input instead of
+            // showing that provider's value in it (the input is uncontrolled).
+            <React.Fragment key="omp-cli">
+              <div
+                style={{ fontSize: 12, color: 'var(--text-color-subtle)', margin: '4px 0 10px' }}
+              >
+                {localized(
+                  'Uses your local omp CLI and the model sign-ins it already holds (no API key). ' +
+                    'omp runs with all tools, memory and extensions turned off. ' +
+                    'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode ' +
+                    '- use it for chat and composer assist only.'
+                )}
+              </div>
+              <label>
+                {localized('omp CLI path')}
+                <input
+                  type="text"
+                  defaultValue={AIConfig.getOmpCliPath()}
+                  onBlur={(e) => this._set(K.ompCliPath, e.target.value)}
+                  placeholder="omp"
+                />
+              </label>
+              <label>
+                {localized('Model')}
+                <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                  {availableModels.length > 0 ? (
+                    <select
+                      value={
+                        availableModels.includes(AIConfig.getOmpCliModel())
+                          ? AIConfig.getOmpCliModel()
+                          : ''
+                      }
+                      onChange={(e) => this._set(K.ompCliModel, e.target.value)}
+                      style={{ flex: 1 }}
+                    >
+                      <option value="">{localized('omp default')}</option>
+                      {availableModels.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      defaultValue={AIConfig.getOmpCliModel()}
+                      onBlur={(e) => this._set(K.ompCliModel, e.target.value)}
+                      style={{ flex: 1 }}
+                      placeholder={localized(
+                        'Blank for omp default, or e.g. anthropic/claude-sonnet-5-5'
+                      )}
+                    />
+                  )}
+                  <button
+                    className="btn"
+                    onClick={this._fetchModels}
+                    disabled={loadingModels}
+                    title={localized('Reload models available in omp')}
+                    style={{ flexShrink: 0 }}
+                  >
+                    {loadingModels ? '…' : '↺'}
+                  </button>
+                </div>
+                {availableModels.length === 0 && !loadingModels && (
+                  <div style={{ fontSize: 11, color: 'var(--text-color-subtle)', marginTop: 3 }}>
+                    {localized(
+                      'Model list unavailable. Run "omp" in a terminal and sign in, then reload.'
+                    )}
+                  </div>
+                )}
+              </label>
+            </React.Fragment>
           ) : AIConfig.getProvider() === 'cursor-cli' ? (
             <>
               <div
