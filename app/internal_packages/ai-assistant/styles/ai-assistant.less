@@ -45,8 +45,13 @@
     flex-shrink: 0;
   }
   input[type='password'] {
-    flex: 0 1 60%;
+    flex: 0 1 220px;
     width: auto;
+  }
+
+  // The control and Refresh sit together at the right edge.
+  .settings-row-main:has(> .ai-prefs-refresh) > .settings-row-label {
+    margin-right: auto;
   }
 
   .settings-row-main > .btn {
@@ -83,8 +88,8 @@
     }
 
     &.active {
-      background: @accent-primary;
-      color: @text-color-inverse;
+      background: color-mix(in srgb, @accent-primary 16%, transparent);
+      color: @text-color;
       border-color: @accent-primary;
     }
 

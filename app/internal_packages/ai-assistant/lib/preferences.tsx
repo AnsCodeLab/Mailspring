@@ -237,12 +237,13 @@ export default class AIPreferences extends React.Component<
   };
   private progressInterval: ReturnType<typeof setInterval> | null = null;
   private _endpointSub: { dispose: () => void } | null = null;
+  // Key fields whose text was edited since it was loaded or last saved. Only those are written
+  // back on blur, so leaving a field that hasn't loaded yet or wasn't typed in never touches the key.
+  private _editedKeys = new Set<string>();
 
   componentDidMount() {
-    KeyManager.getPassword(KEY_API).then((k) => this.setState({ apiKey: k || '' }));
-    KeyManager.getPassword(KEY_WEBSEARCH_API).then((k) =>
-      this.setState({ webSearchApiKey: k || '' })
-    );
+    this._loadKey(KEY_API, 'apiKey');
+    this._loadKey(KEY_WEBSEARCH_API, 'webSearchApiKey');
     this._startProgressPolling();
     if (AIConfig.isKnowledgeBaseEnabled()) this._checkBackendReady();
     this._fetchModels();
@@ -337,7 +338,19 @@ export default class AIPreferences extends React.Component<
     });
   };
 
+  _loadKey = (name: string, field: 'apiKey' | 'webSearchApiKey') => {
+    KeyManager.getPassword(name).then((k) => {
+      if (!this._editedKeys.has(name)) this.setState({ [field]: k || '' } as never);
+    });
+  };
+
+  _editKey = (name: string, field: 'apiKey' | 'webSearchApiKey', value: string) => {
+    this._editedKeys.add(name);
+    this.setState({ [field]: value } as never);
+  };
+
   _saveKey = (name: string, value: string) => {
+    if (!this._editedKeys.delete(name)) return;
     if (value) KeyManager.replacePassword(name, value);
     else KeyManager.deletePassword(name);
   };
@@ -687,7 +700,7 @@ export default class AIPreferences extends React.Component<
             type="password"
             aria-label={localized('API key')}
             value={this.state.apiKey}
-            onChange={(e) => this.setState({ apiKey: e.target.value })}
+            onChange={(e) => this._editKey(KEY_API, 'apiKey', e.target.value)}
             onBlur={(e) => this._saveKey(KEY_API, e.target.value)}
           />
         </SettingsRow>
@@ -1137,6 +1150,7 @@ export default class AIPreferences extends React.Component<
           );
         })}
         <SettingsRow
+          label={localized('Default values')}
           hint={localized('Chunk size or overlap changes require re-indexing the knowledge base.')}
         >
           <button className="btn" onClick={this._resetAdvanced}>
@@ -1330,7 +1344,9 @@ export default class AIPreferences extends React.Component<
                   type="password"
                   aria-label={localized('API key')}
                   value={this.state.webSearchApiKey}
-                  onChange={(e) => this.setState({ webSearchApiKey: e.target.value })}
+                  onChange={(e) =>
+                    this._editKey(KEY_WEBSEARCH_API, 'webSearchApiKey', e.target.value)
+                  }
                   onBlur={(e) => this._saveKey(KEY_WEBSEARCH_API, e.target.value)}
                 />
               </SettingsRow>

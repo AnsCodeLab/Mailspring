@@ -3,13 +3,14 @@ import ReactDOM from 'react-dom';
 import ReactTestUtils from 'react-dom/test-utils';
 import { KeyManager } from 'mailspring-exports';
 import AIPreferences from '../lib/preferences';
-import { RAG_DEFAULTS } from '../lib/config';
+import { AIService } from '../lib/ai-service';
+import { AIConfig, RAG_DEFAULTS } from '../lib/config';
 
 const { Indexer } = require('../lib/indexer');
 const embeddings = require('../lib/embeddings/provider');
 
-// The tab as the settings kit lays it out: boxed groups, switches and text selects, with every
-// control still writing the config key it wrote before.
+// The tab as the settings kit lays it out: boxed groups, switches and text selects. Each switch
+// writes its own config key.
 describe('AI Assistant preferences layout', () => {
   let host: HTMLElement;
 
@@ -25,7 +26,14 @@ describe('AI Assistant preferences layout', () => {
     find(`[role="switch"][aria-label="${label}"]`) as HTMLElement;
   const toggle = (label: string) => ReactTestUtils.Simulate.click(switchFor(label));
 
+  let fetchSpy: jasmine.Spy;
+
   beforeEach(() => {
+    // Mounting the tab fetches the model list; nothing here may reach the network.
+    spyOn(AIService, 'listModels').andReturn(Promise.resolve([]));
+    fetchSpy = spyOn(window, 'fetch').andCallFake(() =>
+      Promise.reject(new Error('network is off'))
+    );
     spyOn(KeyManager, 'getPassword').andReturn(Promise.resolve(''));
     spyOn(embeddings, 'getEmbeddingProvider').andReturn({ ready: () => Promise.resolve() });
     spyOn(Indexer, 'progress').andReturn({ done: 0, total: 0, running: false });
@@ -38,6 +46,7 @@ describe('AI Assistant preferences layout', () => {
   });
 
   afterEach(() => {
+    expect(fetchSpy).not.toHaveBeenCalled();
     ReactDOM.unmountComponentAtNode(host);
     host.remove();
     [
@@ -49,6 +58,7 @@ describe('AI Assistant preferences layout', () => {
       'skills.sendEmail',
       'skills.trashThread',
       'skills.archiveThread',
+      'provider',
     ].forEach((k) => AppEnv.config.unset(`ai-assistant.${k}`));
   });
 
@@ -101,8 +111,10 @@ describe('AI Assistant preferences layout', () => {
     render();
     ReactTestUtils.Simulate.click(button('Show advanced settings'));
     const label = 'Prioritize speed (smaller context, good for slower hardware)';
+    const before = Indexer.corpusStats.calls.length;
     toggle(label);
     expect(AppEnv.config.get('ai-assistant.rag.preferSpeed')).toBe(true);
+    expect(Indexer.corpusStats.calls.length).toBeGreaterThan(before);
     toggle(label);
     expect(AppEnv.config.get('ai-assistant.rag.preferSpeed')).toBe(false);
   });
@@ -120,5 +132,61 @@ describe('AI Assistant preferences layout', () => {
     ReactTestUtils.Simulate.click(button('Reset to defaults'));
     expect(field().value).toBe(String(RAG_DEFAULTS.chunkSize));
     expect(AppEnv.config.get('ai-assistant.rag.chunkSize')).toBe(RAG_DEFAULTS.chunkSize);
+  });
+
+  [
+    ['Move threads to Trash', 'ai-assistant.skills.trashThread'],
+    ['Archive threads', 'ai-assistant.skills.archiveThread'],
+  ].forEach(([label, key]) => {
+    it(`turns "${label}" off and back on through ${key}`, () => {
+      render();
+      toggle(label);
+      expect(AppEnv.config.get(key)).toBe(false);
+      toggle(label);
+      expect(AppEnv.config.get(key)).toBe(true);
+    });
+  });
+
+  it('turns the knowledge base on, which starts the indexer once the backend is ready', async () => {
+    render();
+    toggle('Enable knowledge base (index all mail locally)');
+    expect(AppEnv.config.get('ai-assistant.knowledgeBase.enabled')).toBe(true);
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+    expect(Indexer.start.calls.length).toBe(1);
+    toggle('Enable knowledge base (index all mail locally)');
+    expect(AppEnv.config.get('ai-assistant.knowledgeBase.enabled')).toBe(false);
+  });
+
+  // Each CLI transport edits its own path and model keys and no other provider's.
+  const K = AIConfig.keys;
+  const CLI_KEYS: Array<[string, string, string]> = [
+    ['claude-cli', K.claudeCliPath, K.claudeCliModel],
+    ['omp-cli', K.ompCliPath, K.ompCliModel],
+    ['cursor-cli', K.cursorCliPath, K.cursorCliModel],
+    ['antigravity-cli', K.antigravityCliPath, K.antigravityCliModel],
+    ['gemini-cli', K.geminiCliPath, K.geminiCliModel],
+  ];
+  CLI_KEYS.forEach(([provider, pathKey, modelKey]) => {
+    it(`${provider} writes only its own path and model keys`, () => {
+      render();
+      const transport = find('select[aria-label="Transport"]') as HTMLSelectElement;
+      ReactTestUtils.Simulate.change(transport, { target: { value: provider } } as never);
+      const snapshot = (excluded: string[]) =>
+        CLI_KEYS.flatMap(([, p, m]) => [p, m])
+          .filter((k) => !excluded.includes(k))
+          .map((k) => AppEnv.config.get(k));
+      const others = snapshot([pathKey, modelKey]);
+
+      const inputs = host.querySelectorAll('input.text-field');
+      const [pathInput, modelInput] = [inputs[0], inputs[1]] as HTMLInputElement[];
+      pathInput.value = `/bin/${provider}`;
+      ReactTestUtils.Simulate.blur(pathInput);
+      modelInput.value = `model-of-${provider}`;
+      ReactTestUtils.Simulate.blur(modelInput);
+
+      expect(AppEnv.config.get(pathKey)).toBe(`/bin/${provider}`);
+      expect(AppEnv.config.get(modelKey)).toBe(`model-of-${provider}`);
+      expect(snapshot([pathKey, modelKey])).toEqual(others);
+    });
   });
 });
