@@ -41,20 +41,27 @@ export type DraftBodyParts = {
 
 // `head + own + tail` is always the original body. Only `own` is ever sent to the model or
 // replaced; the signature and the quoted original in `tail` come back untouched.
-export function splitDraftBody(body: string, plaintext = false): DraftBodyParts {
-  return plaintext ? splitPlaintextBody(body || '') : splitHtmlBody(body || '');
+export function splitDraftBody(
+  body: string,
+  plaintext = false,
+  bareBlockquoteIsQuote = true
+): DraftBodyParts {
+  return plaintext
+    ? splitPlaintextBody(body || '')
+    : splitHtmlBody(body || '', bareBlockquoteIsQuote);
 }
 
 // The reply attribution carries the `gmail_quote` marker, but the editor's own serialization
-// drops it from the blockquote: once the user deletes the attribution line, the quote is only
-// recognisable as a blockquote.
-function quoteStartIndex(html: string): number {
+// drops it from the blockquote: once the user deletes the attribution line of a reply or
+// forward, the quote is only recognisable as a blockquote. In a new message a blockquote is
+// something the user wrote.
+function quoteStartIndex(html: string, bareBlockquoteIsQuote: boolean): number {
   const native = html.search(RegExpUtils.nativeQuoteStartRegex());
-  if (native !== -1) return native;
+  if (native !== -1 || !bareBlockquoteIsQuote) return native;
   return html.search(/<blockquote[\s>]/i);
 }
 
-function splitHtmlBody(body: string): DraftBodyParts {
+function splitHtmlBody(body: string, bareBlockquoteIsQuote: boolean): DraftBodyParts {
   const wrapper = DEFAULT_FONT_WRAPPER_RE.exec(body);
   const head = wrapper ? wrapper[0] : '';
   const rest = body.slice(head.length);
@@ -65,7 +72,7 @@ function splitHtmlBody(body: string): DraftBodyParts {
     if (close !== -1 && !rest.slice(close + '</div>'.length).trim()) end = close;
   }
 
-  const quoteIdx = quoteStartIndex(rest);
+  const quoteIdx = quoteStartIndex(rest, bareBlockquoteIsQuote);
   const quoteStart = quoteIdx !== -1 && quoteIdx <= end ? quoteIdx : -1;
   // The signature is only looked for above the quote: its regex is greedy, so a quoted
   // Mailspring email carrying its own signature would otherwise be swallowed.
@@ -85,7 +92,10 @@ function splitHtmlBody(body: string): DraftBodyParts {
   return { head, own, tail: ownWithBreaks.slice(own.length) + rest.slice(cut) };
 }
 
-const FORWARD_HEADER_RE = /^-{5,} .+ -{5,}[ \t]*$/m;
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// The line the draft factory writes above a plaintext forward, in the user's language
+const forwardHeaderRegExp = () =>
+  new RegExp(`^---------- ${escapeRegExp(localized('Forwarded Message'))} ---------[ \\t]*$`, 'm');
 const BLANK_LINE_RE = /^[\s\u200b]*$/;
 
 // Replies quote with "> " lines under an attribution ("On <date>, <name> wrote:", then a blank
@@ -93,7 +103,7 @@ const BLANK_LINE_RE = /^[\s\u200b]*$/;
 // "---------- Forwarded Message ---------" header block above the quoted text.
 function splitPlaintextBody(body: string): DraftBodyParts {
   const cuts = [body.length];
-  const forward = FORWARD_HEADER_RE.exec(body);
+  const forward = forwardHeaderRegExp().exec(body);
   if (forward) cuts.push(forward.index);
   const quoted = /^>/m.exec(body);
   if (quoted) cuts.push(attributionStart(body, quoted.index));
@@ -121,16 +131,29 @@ function attributionStart(body: string, quoteStart: number): number {
   return start;
 }
 
+const NAMED_ENTITIES: { [name: string]: string } = {
+  nbsp: ' ',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  amp: '&',
+};
+
+// One pass, so `&amp;#39;` decodes to `&#39;` and not on to an apostrophe
+function decodeEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, body: string) => {
+    if (body[0] !== '#') return NAMED_ENTITIES[body.toLowerCase()] ?? match;
+    const code =
+      body[1].toLowerCase() === 'x' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+  });
+}
+
 function htmlToText(html: string): string {
-  return html
-    .replace(/<(?:br\s*\/?|\/div|\/p|\/li|\/h[1-6]|\/tr)>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#0?39;/g, "'")
-    .replace(/&amp;/g, '&')
+  return decodeEntities(
+    html.replace(/<(?:br\s*\/?|\/div|\/p|\/li|\/h[1-6]|\/tr)>/gi, '\n').replace(/<[^>]+>/g, '')
+  )
     .replace(/[ \t]+/g, ' ')
     .replace(/\n\s*\n\s*\n+/g, '\n\n')
     .trim();
@@ -152,7 +175,20 @@ function stripCodeFence(text: string): string {
 // Rewrites of an HTML draft are asked to return HTML. It is untrusted: sanitized, then cut back
 // to the elements and attributes of the text the model was given.
 function safeRewriteHtml(output: string, input: string): string {
-  return restrictMarkupToInput(SanitizeTransformer.runSync(output), input);
+  return restrictMarkupToInput(SanitizeTransformer.runSync(asHtml(output)), input);
+}
+
+// A model that ignores the HTML instruction answers in plain text: its paragraphs and line
+// breaks become divs and <br/>; entities in it are left as they are.
+function asHtml(output: string): string {
+  const probe = document.createElement('template');
+  probe.innerHTML = output;
+  if (probe.content.children.length) return output;
+  return output
+    .trim()
+    .split(/\n\s*\n/)
+    .map((paragraph) => `<div>${paragraph.trim().replace(/\n/g, '<br/>')}</div>`)
+    .join('');
 }
 
 // Compared on text alone: the editor re-serializes markup between the start and the end of a
@@ -174,6 +210,8 @@ export type CommandRequest = {
   draft: {
     plaintext?: boolean;
     threadId?: string;
+    replyToHeaderMessageId?: string;
+    forwardedHeaderMessageId?: string;
     from?: Array<{ name?: string; email?: string }>;
   };
   // Read again once the model answers, so edits made while it worked outside the replaced
@@ -193,14 +231,16 @@ export async function runComposerCommand(req: CommandRequest): Promise<CommandRe
   const sender: SenderIdentity | undefined = from
     ? { name: from.name || '', email: from.email || '' }
     : undefined;
-  const before = splitDraftBody(req.currentBody(), plaintext);
+  const quoted = !!(draft.replyToHeaderMessageId || draft.forwardedHeaderMessageId);
+  const split = () => splitDraftBody(req.currentBody(), plaintext, quoted);
+  const before = split();
   const throwIfAborted = () => {
     if (signal?.aborted) throw abortError();
   };
 
   // Replaces the user's own text. Text typed into it while the model worked is not overwritten.
   const finish = (newOwn: string): CommandResult => {
-    const now = splitDraftBody(req.currentBody(), plaintext);
+    const now = split();
     if (comparableText(now, plaintext) !== comparableText(before, plaintext)) {
       throw new Error(
         localized('The draft text changed while the AI was working, so nothing was replaced.')
@@ -216,7 +256,7 @@ export async function runComposerCommand(req: CommandRequest): Promise<CommandRe
       signal
     );
     throwIfAborted();
-    const now = splitDraftBody(req.currentBody(), plaintext);
+    const now = split();
     if (plaintext) {
       const gap = now.own && !/\s$/.test(now.own) ? ' ' : '';
       return { body: now.head + wrapPlaintext(now.own + gap + suggestion) + now.tail };

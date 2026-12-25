@@ -145,6 +145,36 @@ module.exports = async ({ app, main, find, shot, sleep }) => {
   log('LIST2 body own:', JSON.stringify(afterList2.slice(0, afterList2.indexOf('<div><signature'))));
   await shot(comp, '13-list-selection-items');
 
+  // ---- Selection where the model changes the block count ----
+  const selectAllBlocks = async (selector, downs) => {
+    await comp.locator(selector).first().click();
+    await comp.keyboard.press('Home');
+    for (let i = 0; i < downs; i++) await comp.keyboard.press('Shift+ArrowDown');
+    await comp.keyboard.press('Shift+End');
+  };
+  await setOwn('<ul><li>item one</li><li>item two</li><li>item three</li></ul>');
+  await sleep(500);
+  await selectAllBlocks('[data-slate-editor] li', 2);
+  log('LIST3 selected text:', JSON.stringify(await comp.evaluate(() => String(window.getSelection()))));
+  const n6 = reqs().length;
+  await btn.click();
+  await comp.locator('.ai-assist-menu [role=menuitem]', { hasText: 'Make shorter' }).click();
+  await settle(n6 + 1);
+  const afterList3 = await body();
+  log('LIST3 (3 items -> 2) body own:', JSON.stringify(afterList3.slice(0, afterList3.indexOf('<div><signature'))));
+  await shot(comp, '14-list-three-to-two');
+  await setOwn('<div>Para one</div><div>Para two</div><div>Para three</div>');
+  await sleep(500);
+  await selectAllBlocks('[data-slate-editor] div:has-text("Para one") >> nth=-1', 2);
+  log('PARAS selected text:', JSON.stringify(await comp.evaluate(() => String(window.getSelection()))));
+  const n7 = reqs().length;
+  await btn.click();
+  await comp.locator('.ai-assist-menu [role=menuitem]', { hasText: 'Make shorter' }).click();
+  await settle(n7 + 1);
+  const afterParas = await body();
+  log('PARAS (3 -> 2) body own:', JSON.stringify(afterParas.slice(0, afterParas.indexOf('<div><signature'))));
+  await shot(comp, '15-paragraphs-three-to-two');
+
   // ---- Cancel ----
   await setOwn('<div>SLOWTEST please make this short</div>');
   await sleep(500);

@@ -95,6 +95,11 @@ describe('splitDraftBody', () => {
     expect(tail).toBe(bare);
   });
 
+  it('leaves a blockquote the user wrote in a new message in their own text', () => {
+    const body = `<div>Intro</div><blockquote><div>my quote</div></blockquote><div>Conclusion</div>`;
+    expect(splitDraftBody(body, false, false)).toEqual({ head: '', own: body, tail: '' });
+  });
+
   describe('plaintext', () => {
     const bob = new Contact({ name: 'Bob', email: 'bob@example.com' });
     const original = new Message({
@@ -144,6 +149,11 @@ describe('splitDraftBody', () => {
       const { own, tail } = splitDraftBody(body, true);
       expect(own).toBe('FYI, see below.');
       expect(tail).toBe(forwarded);
+    });
+
+    it('does not take a line of dashes in the user text for the forward header', () => {
+      const body = 'Notes\n\n----- Notes -----\n\nmore text';
+      expect(splitDraftBody(body, true)).toEqual({ head: '', own: body, tail: '' });
     });
 
     it('treats a body without quoted lines as all own text', () => {
@@ -216,6 +226,18 @@ describe('runComposerCommand', () => {
       expect((result as { body: string }).body).toContain('<div>Fixed</div>');
     });
 
+    it('keeps paragraphs and line breaks when the model answers in plain text', async () => {
+      chatAnswer = 'First paragraph.\n\nSecond paragraph\nwith a break.';
+      const result = await runComposerCommand({
+        key: 'casual',
+        draft: draftWith(),
+        currentBody: () => OWN,
+      });
+      expect((result as { body: string }).body).toBe(
+        '<div>First paragraph.</div><div>Second paragraph<br>with a break.</div>'
+      );
+    });
+
     it('reads a rewrite answer as HTML once: an ampersand is not escaped twice', async () => {
       chatAnswer = 'Q&amp;A, 5 &lt; 6';
       const result = await runComposerCommand({
@@ -224,7 +246,7 @@ describe('runComposerCommand', () => {
         currentBody: () => OWN,
       });
       const body = (result as { body: string }).body;
-      expect(body).toBe('Q&amp;A, 5 &lt; 6');
+      expect(body).toBe('<div>Q&amp;A, 5 &lt; 6</div>');
     });
 
     it('sanitizes the model HTML', async () => {
@@ -303,6 +325,25 @@ describe('runComposerCommand', () => {
           calls++ === 0 ? REPLY_BODY : `<div style="font-family: sans-serif;">${REPLY_BODY}</div>`,
       });
       expect((result as { body: string }).body).toContain('<div>Short</div>');
+    });
+
+    it('rewrites around a blockquote the user wrote in a new message', async () => {
+      chatAnswer = '<div>Changed</div>';
+      const body = '<div>Intro</div><blockquote><div>my quote</div></blockquote><div>End</div>';
+      await runComposerCommand({ key: 'shorter', draft: draftWith(), currentBody: () => body });
+      expect(userContent().join('\n')).toContain('my quote');
+      expect(userContent().join('\n')).toContain('End');
+    });
+
+    it('treats a bare blockquote as the quote in a reply', async () => {
+      chatAnswer = '<div>Changed</div>';
+      const body = '<div>Intro</div><blockquote><div>old words</div></blockquote>';
+      await runComposerCommand({
+        key: 'shorter',
+        draft: draftWith({ replyToHeaderMessageId: '<m1@example.com>' }),
+        currentBody: () => body,
+      });
+      expect(userContent().join('\n')).not.toContain('old words');
     });
 
     it('sends only the selection when one is given, and returns just that fragment', async () => {
@@ -499,6 +540,29 @@ describe('runComposerCommand', () => {
       expect((result as { body: string }).body).toBe(
         '<div>Ask Bob &lt;bob@example.com&gt; about Q&amp;amp;A</div><br/>'
       );
+    });
+
+    it('sends apostrophes written as numeric entities as plain apostrophes', async () => {
+      chatAnswer = 'Ok';
+      await runComposerCommand({
+        key: 'reply',
+        draft: draftWith(),
+        currentBody: () => '<div>I&#x27;ll come &amp; bring Tom&#39;s &quot;gift&quot; &lt;3</div>',
+      });
+      expect(userContent().join('\n')).toContain(
+        "User's notes: I'll come & bring Tom's \"gift\" <3"
+      );
+    });
+
+    it('does not take a re-encoded apostrophe for typing', async () => {
+      chatAnswer = '<div>Short</div>';
+      let calls = 0;
+      const result = await runComposerCommand({
+        key: 'shorter',
+        draft: draftWith(),
+        currentBody: () => (calls++ === 0 ? "<div>It's me</div>" : '<div>It&#x27;s me</div>'),
+      });
+      expect((result as { body: string }).body).toBe('<div>Short</div>');
     });
 
     it('does not overwrite text typed while the reply was written', async () => {

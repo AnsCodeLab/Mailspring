@@ -24,6 +24,8 @@ http
         const html = (all.split('HTML:\n')[1] || '').trim();
         if (all.includes('SHORT-CUSTOM')) answer = '<div>CUSTOM-RESULT</div>';
         else if (all.includes('Fix spelling')) answer = html.replace(/recieve/g, 'receive').replace(/wrold/g, 'world');
+        else if (html.includes('item three')) answer = '<ul><li><div>Short A</div></li><li><div>Short B</div></li></ul>';
+        else if (html.includes('Para three')) answer = '<div>Short A</div><div>Short B</div>';
         else answer = html.replace(/paragraph/g, 'para').replace(/\bone\b/g, 'ONE');
       }
       const slow = all.includes('SLOWTEST') ? 30000 : 0;

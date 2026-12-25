@@ -164,10 +164,70 @@ function replaceWithin(editor: Editor, block: Block, range: Range, inlines: Inli
   }
 }
 
+function endsBlock(block: Block, range: Range): boolean {
+  const last = block.getLastText();
+  return range.end.key === last.key && range.end.offset === last.text.length;
+}
+
+// Removes a block the selection covered, and every ancestor that is left without children
+// (a list item emptied of its text must not stay behind as an empty bullet).
+function removeBlock(editor: Editor, block: Block) {
+  let target: Node = block;
+  for (;;) {
+    const parent = editor.value.document.getParent(target.key) as Block | Document | null;
+    if (!parent || parent.object !== 'block' || parent.nodes.size > 1) break;
+    target = parent;
+  }
+  editor.removeNodeByKey(target.key);
+}
+
+const LIST_TYPES = ['ul_list', 'ol_list'];
+
+// New blocks that follow `leaf`, shaped like it: the leaf's own wrapper chain (a list item
+// around a paragraph) is copied with the new text, so a list gets a new item, not a paragraph
+// inside the last one.
+function insertAfterItem(editor: Editor, leaf: Block, extras: Block[]) {
+  const { Block: SlateBlock } = slate();
+  const { document } = editor.value;
+  let item: Block = leaf;
+  for (;;) {
+    const parent = document.getParent(item.key) as Block | Document;
+    const wraps = parent.object === 'block' && !LIST_TYPES.includes(parent.type);
+    if (!wraps || parent.nodes.size !== 1) break;
+    item = parent as Block;
+  }
+  const container = document.getParent(item.key) as Block | Document;
+  const index = container.nodes.findIndex((n) => n.key === item.key) + 1;
+  // The typings of Node#set and Node#mapDescendants are narrower than what Slate accepts
+  const withText = (node: Node, extra: Block) =>
+    (node as unknown as { set(key: string, value: unknown): Node }).set(
+      'nodes',
+      List<Node>(inlinesOf(extra))
+    );
+  const mapDescendants = (node: Block, fn: (n: Node) => Node) =>
+    (node as unknown as { mapDescendants(fn: (n: Node) => Node): Block }).mapDescendants(fn);
+  extras.forEach((extra, j) => {
+    const filled =
+      item.key === leaf.key
+        ? withText(item, extra)
+        : mapDescendants(item, (n) => (n.key === leaf.key ? withText(n, extra) : n));
+    // Created from JSON, so every node of the copy gets a key of its own
+    const copy = SlateBlock.create(
+      (filled as Block).toJSON() as unknown as Parameters<typeof SlateBlock.create>[0]
+    );
+    editor.insertNodeByKey(container.key, index + j, copy);
+  });
+}
+
 // Puts the model's result into the selected text, inside the blocks the user selected: a
-// word in a list item stays in that item, and whole list items stay list items. Selected
-// block i is replaced by result block i; when the counts differ the result is merged into the
-// first selected block as one run of text and the other selected text is removed.
+// word in a list item stays in that item, and whole list items stay list items.
+//
+// Selected block i is replaced by result block i. When the model returned more blocks than
+// were selected, the extra ones become new siblings of the last selected block (a new list
+// item inside a list); when it returned fewer, the surplus selected blocks are removed with
+// their emptied wrappers. If the selection ends in the middle of its last block, the text after
+// the selection must stay behind the result, so the extra result blocks are merged into that
+// block as one run of text instead.
 // False when the document no longer holds the text that was selected.
 export function replaceSnapshot(
   session: SelectionSession,
@@ -185,22 +245,29 @@ export function replaceSnapshot(
   const selected = document.getLeafBlocksAtRange(snapshot.range).toArray();
   const count = selected.length;
   const within = (i: number) => rangeWithinBlock(snapshot.range, selected[i], i, count);
+  const last = selected[count - 1];
+  const keepsRemainder = !endsBlock(last, within(count - 1));
+  const shared = Math.max(1, Math.min(count, results.length));
+  const extras = results.length > count && !keepsRemainder ? results.slice(count) : [];
+  const resultInlines = (i: number): Inlines => {
+    if (i === count - 1 && results.length > count && keepsRemainder) {
+      return joinedInlines(results.slice(i));
+    }
+    return results[i] ? inlinesOf(results[i]) : [];
+  };
 
-  if (count > 1 && results.length === count) {
-    for (let i = count - 1; i >= 0; i--) {
-      replaceWithin(editor, selected[i], within(i), inlinesOf(results[i]));
+  for (let i = count - 1; i >= shared; i--) {
+    if (coversBlock(selected[i], within(i))) {
+      removeBlock(editor, selected[i]);
+    } else {
+      editor.select(within(i));
+      editor.delete();
     }
-  } else {
-    for (let i = count - 1; i >= 1; i--) {
-      if (coversBlock(selected[i], within(i))) {
-        editor.removeNodeByKey(selected[i].key);
-      } else {
-        editor.select(within(i));
-        editor.delete();
-      }
-    }
-    replaceWithin(editor, selected[0], within(0), joinedInlines(results));
   }
+  for (let i = shared - 1; i >= 0; i--) {
+    replaceWithin(editor, selected[i], within(i), resultInlines(i));
+  }
+  if (extras.length) insertAfterItem(editor, last, extras);
   editor.focus();
   session.applyMountedEditorValue();
   return true;

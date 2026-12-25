@@ -85,3 +85,17 @@ Review findings 1-7 fixed. Checks after the fixes: ai-assistant specs `407 passi
 Consequence of 7: a model that answers an HTML-draft rewrite with plain text and bare line breaks loses those breaks (they are whitespace in HTML). The prompt asks for HTML.
 
 Playwright run (`manual/scenario.js`, dark theme, final output in `manual/scenario-output-round1.log`): tails byte-identical for Draft a reply, Make shorter, Fix grammar, Suggest next line and the paragraph selection; Cancel by click and by Escape unchanged; custom instruction and Reset as before.
+
+## Fix round 2
+
+Checks: ai-assistant specs `420 passing`, 0 failing (same command as above); `npm run lint:check` and `npx tsc -p app/tsconfig.json --noEmit` print nothing, exit 0.
+
+| # | Fix | Evidence |
+|---|---|---|
+| N1 | When the model returns a different number of blocks than were selected, the first min(n, m) selected blocks are replaced in place; extra result blocks become new siblings after the last selected block (a copy of its wrapper chain, so a list gets a new `list_item`); surplus selected blocks are removed together with ancestors left empty. If the selection ends mid-block, the extra result blocks are merged into that last block so the text after the selection stays behind the result | `composer-selection-spec.ts` (real app list shape `<li><div>text</div></li>`): three paragraphs to two, one to two, `One` / blank / `Two` to two, three list items to two (1 `<ul>`, 2 `<li>`, no empty bullet), two to four items (4 `<li>` in 1 `<ul>`), mid-block selection with a two-block result, empty result. The old spec that pinned the merge is replaced. In the app: [14](screenshots/14-list-three-to-two.png) three items selected, shorten returns two, two bullets remain; [15](screenshots/15-paragraphs-three-to-two.png) three paragraphs to two (`LIST3`/`PARAS` in `manual/scenario-output-round2.log`) |
+| N2 | A rewrite answer with no elements is plain text: blank lines become `<div>` paragraphs and single newlines `<br/>`, entities left as they are | spec "keeps paragraphs and line breaks when the model answers in plain text"; `Q&amp;A` spec now expects `<div>Q&amp;A, 5 &lt; 6</div>` |
+| a | The bare-`<blockquote>` quote start applies only to drafts with `replyToHeaderMessageId` or `forwardedHeaderMessageId` | specs: blockquote in a new message stays in the user's text and is sent; in a reply it is the quote and is not sent |
+| b | Plaintext forward header matches only the factory line `---------- <localized Forwarded Message> ---------` | spec: `----- Notes -----` stays in the user's text |
+| c | `htmlToText` decodes numeric (`&#x27;`, `&#39;`) and named entities in one pass | specs: notes reach the model as `I'll come & bring Tom's "gift" <3`; an apostrophe re-encoded by the editor does not trigger the "changed" check |
+
+Playwright (dark theme, `manual/scenario-output-round2.log`): all earlier checks unchanged (tails byte-identical, cancel by click and Escape, list word and two-item selections, Preferences); new `LIST3` (`item one/two/three` shortened to two items) and `PARAS` (three paragraphs to two).

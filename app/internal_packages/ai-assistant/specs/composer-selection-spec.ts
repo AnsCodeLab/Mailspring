@@ -129,12 +129,78 @@ describe('composer selection', () => {
       expect((html.match(/<li/g) || []).length).toBe(3);
     });
 
-    it('merges the result into the first block when the block counts differ', () => {
-      load(LIST_BODY);
-      select('item one', 0, 'item two', 8);
+    const APP_LIST =
+      '<ul><li><div>item one</div></li><li><div>item two</div></li><li><div>item three</div></li></ul>';
+    const blockTexts = () =>
+      editor.value.document
+        .getBlocks()
+        .toArray()
+        .map((b) => b.text);
+    const countOf = (html: string, tag: string) =>
+      (html.match(new RegExp(`<${tag}[ >]`, 'g')) || []).length;
+    const replaceAll = (html: string, from: string, fo: number, to: string, too: number) => {
+      select(from, fo, to, too);
       const snapshot = snapshotSelection(session);
-      replaceSnapshot(session, snapshot, '<div>Only one result block</div>');
-      expect(itemTexts()).toEqual(['Only one result block', 'item three']);
+      expect(replaceSnapshot(session, snapshot, html)).toBe(true);
+      return ComposerSupport.Conversion.convertToHTML(editor.value);
+    };
+
+    it('keeps paragraphs apart when three are shortened to two', () => {
+      load('<div>A one</div><div>B two</div><div>C three</div><div>Tail</div>');
+      replaceAll('<div>Short A</div><div>Short B</div>', 'A one', 0, 'C three', 7);
+      expect(blockTexts()).toEqual(['Short A', 'Short B', 'Tail']);
+    });
+
+    it('splits one paragraph into two when the result has two', () => {
+      load('<div>A one</div><div>Tail</div>');
+      replaceAll('<div>Long A</div><div>Long B</div>', 'A one', 0, 'A one', 5);
+      expect(blockTexts()).toEqual(['Long A', 'Long B', 'Tail']);
+    });
+
+    it('drops the blank paragraph between two when the model drops it', () => {
+      load('<div>One</div><div><br></div><div>Two</div><div>Tail</div>');
+      replaceAll('<div>ONE</div><div>TWO</div>', 'One', 0, 'Two', 3);
+      expect(blockTexts()).toEqual(['ONE', 'TWO', 'Tail']);
+    });
+
+    it('removes surplus list items with their bullets in the app list shape', () => {
+      load(APP_LIST);
+      const html = replaceAll(
+        '<ul><li><div>A</div></li><li><div>B</div></li></ul>',
+        'item one',
+        0,
+        'item three',
+        10
+      );
+      expect(blockTexts()).toEqual(['A', 'B']);
+      expect(countOf(html, 'ul')).toBe(1);
+      expect(countOf(html, 'li')).toBe(2);
+    });
+
+    it('adds a list item inside the list when the result has more items', () => {
+      load(APP_LIST);
+      const html = replaceAll(
+        '<ul><li><div>A</div></li><li><div>B</div></li><li><div>C</div></li><li><div>D</div></li></ul>',
+        'item one',
+        0,
+        'item three',
+        10
+      );
+      expect(blockTexts()).toEqual(['A', 'B', 'C', 'D']);
+      expect(countOf(html, 'ul')).toBe(1);
+      expect(countOf(html, 'li')).toBe(4);
+    });
+
+    it('keeps the text after a mid-block selection behind a result of several blocks', () => {
+      load('<div>Hello brave world</div><div>Tail</div>');
+      replaceAll('<div>Long A</div><div>Long B</div>', 'Hello', 6, 'Hello', 11);
+      expect(blockTexts()).toEqual(['Hello Long A Long B world', 'Tail']);
+    });
+
+    it('turns an empty result into an emptied selection', () => {
+      load('<div>A one</div><div>B two</div><div>Tail</div>');
+      replaceAll('', 'A one', 0, 'B two', 5);
+      expect(blockTexts()).toEqual(['', 'Tail']);
     });
 
     it('is undone in one step', () => {
