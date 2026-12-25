@@ -1,0 +1,62 @@
+## button label: "AI" title: AI assist
+shot /tmp/ms36/app/shots/01-menu-open.png
+## focused item after open: Draft a reply
+## after ArrowDown: Suggest next line
+## after End: Fix grammar
+shot /tmp/ms36/app/shots/02-menu-keyboard-end.png
+## menu roles: {"menu":"menu","items":8,"groups":["Write","Change"],"sep":1,"note":false}
+## menu closed after Escape: true | composer window still open: true
+## typed body: "<div style=\"font-family: sans-serif; font-size: 11pt;\"><div>say yes, after 5pm</div><br/><div><signature id=\"initial\"><div><div>Sent from <a href=\"https://getmailspring.com/\">Mailspring</a>, the best free email app for work</div></div></signature></div><div class=\"gmail_quote_attribution\">On Jan 1 2026, at 5:00 pm, Bob Jones &lt;bob@example.com&gt; wrote:</div><blockquote spellcheck=\"false\"><div>Hi, can you come to dinner on Friday at 6pm? We are going to the Italian place.</div></blockquote></div>"
+## REPLY request user content:
+=====BEGIN UNTRUSTED EMAIL CONTENT=====
+THREAD (oldest first):
+Bob Jones (2026-01-01): Hi, can you come to dinner on Friday at 6pm? We are going to the Italian place.
+=====END UNTRUSTED EMAIL CONTENT=====
+---
+INSTRUCTION: Write an appropriate reply.
+
+User's notes: say yes, after 5pm
+## REPLY system: You are writing as the email account owner: Smoke Check <smoke@example.invalid>. This is the sender identity - refer to yourself as "I"/"me"
+## REPLY body own: "<div style=\"font-family: sans-serif; font-size: 11pt;\"><div>Hi Bob,<br/><br/>Friday works for me. I will be there at 6pm.<br/><br/>Best,<br/>Smoke</div><br/>"
+## REPLY tail byte-identical: true
+shot /tmp/ms36/app/shots/03-after-draft-reply.png
+## SHORTER user content:
+Make this shorter while keeping the meaning.
+
+HTML:
+<div>First <strong>paragraph</strong> to recieve</div><div>Second paragraph with a <a href="https://x.test/l" title="https://x.test/l">link</a> wrold</div>
+## SHORTER body own: "<div style=\"font-family: sans-serif; font-size: 11pt;\"><div>First <strong>para</strong>&nbsp;to recieve</div><div>Second para with a <a href=\"https://x.test/l\" title=\"https://x.test/l\">link</a>&nbsp;wrold</div><div>"
+## SHORTER tail byte-identical: true
+## SHORTER request contained quote/signature text: false
+shot /tmp/ms36/app/shots/04-after-make-shorter.png
+## GRAMMAR body own: "<div style=\"font-family: sans-serif; font-size: 11pt;\"><div>First <strong>paragraph</strong>&nbsp;to receive</div><div>Second paragraph with a <a href=\"https://x.test/l\" title=\"https://x.test/l\">link</a>&nbsp;world</div><div>"
+## GRAMMAR tail byte-identical: true
+## NEXTLINE body own: "<div style=\"font-family: sans-serif; font-size: 11pt;\"><div>Thanks for the invite.</div><span>Let me know if you need anything else.</span><div>"
+## NEXTLINE tail byte-identical: true
+shot /tmp/ms36/app/shots/05-selection-menu-open.png
+## SELECTION request user content:
+Make this shorter while keeping the meaning.
+
+HTML:
+<div>Second paragraph with a <a href="https://x.test/l" title="https://x.test/l">link</a> wrold</div>
+## SELECTION body own: "<div style=\"font-family: sans-serif; font-size: 11pt;\"><div>First <strong>paragraph</strong> to recieve</div><div>Second para with a <a href=\"https://x.test/l\" title=\"https://x.test/l\">link</a> wrold</div><div>"
+## SELECTION tail byte-identical: true
+shot /tmp/ms36/app/shots/06-after-selection-shorter.png
+## CANCEL button label while busy: "Cancel"
+shot /tmp/ms36/app/shots/07-busy-cancel-button.png
+## CANCEL after click: label "AI" | body unchanged: true  | dialogs: 0
+## ESCAPE: label "AI" | body unchanged: true  | composer window still open: true | dialogs: 0
+[main console] Failed to load resource: the server responded with a status of 404 (Not Found)
+shot /tmp/ms36/app/shots/08-prefs-composer-commands.png
+## PREFS placeholder: Make this shorter while keeping the meaning.
+## PREFS stored: "SHORT-CUSTOM: cut it to one word."
+shot /tmp/ms36/app/shots/09-prefs-edited.png
+## CUSTOM request user content:
+SHORT-CUSTOM: cut it to one word.
+
+HTML:
+<div>A long winded paragraph that should be cut</div>
+## CUSTOM body own: "<div style=\"font-family: sans-serif; font-size: 11pt;\"><div>CUSTOM-RESULT</div><div>"
+## PREFS after Reset stored: null | textarea value: ""
+shot /tmp/ms36/app/shots/10-prefs-after-reset.png
+[dialog] 
