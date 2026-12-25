@@ -1,0 +1,5 @@
+(stderr of: omp -p --mode json ... --model xai/grok-4, no stored credential; stdout held only the session header; exit 1; stack frames trimmed)
+Warning: prewalk disabled - no API key for xai/grok-4
+error: No API key found for xai.
+
+Use /login, set an API key environment variable, or create /home/<user>/.omp/agent/agent.db
