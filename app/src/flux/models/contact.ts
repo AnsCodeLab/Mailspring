@@ -108,6 +108,46 @@ export interface ContactInfoGoogle {
   }[];
 }
 
+/** A Microsoft Graph contact as the sync engine stores it: the fields it selects from
+ https://learn.microsoft.com/en-us/graph/api/resources/contact. `id` is empty until the
+ contact has been created in Graph. */
+export interface ContactInfoGraphAddress {
+  street?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+  countryOrRegion?: string;
+}
+
+export interface ContactInfoGraph {
+  id?: string;
+  changeKey?: string;
+  parentFolderId?: string;
+  displayName?: string;
+  givenName?: string;
+  middleName?: string;
+  surname?: string;
+  title?: string;
+  generation?: string;
+  nickName?: string;
+  emailAddresses?: { name?: string; address: string }[];
+  businessPhones?: string[];
+  homePhones?: string[];
+  mobilePhone?: string;
+  jobTitle?: string;
+  companyName?: string;
+  homeAddress?: ContactInfoGraphAddress;
+  businessAddress?: ContactInfoGraphAddress;
+  otherAddress?: ContactInfoGraphAddress;
+  businessHomePage?: string;
+  birthday?: string;
+  personalNotes?: string;
+  spouseName?: string;
+  manager?: string;
+  assistantName?: string;
+  children?: string[];
+}
+
 const namePrefixes = {};
 const nameSuffixes = {};
 
@@ -340,6 +380,11 @@ const nameSuffixes = {};
   nameSuffixes[suffix] = true;
 });
 
+/** "Jr.", "M.D." and "Ph.D." match the dotless entries above */
+function isNameSuffix(word: string) {
+  return !!nameSuffixes[word.toLowerCase().replace(/\./g, '')];
+}
+
 /*
 Public: The Contact model represents a Contact object.
 
@@ -459,7 +504,7 @@ export class Contact extends Model {
   public source: string;
   public hidden: boolean;
   public contactGroups: string[];
-  public info?: ContactInfoGoogle | ContactInfoVCF;
+  public info?: ContactInfoGoogle | ContactInfoVCF | ContactInfoGraph;
 
   constructor(data: AttributeValues<typeof Contact.attributes>) {
     super(data);
@@ -636,6 +681,21 @@ export class Contact extends Model {
     // Take care of whitespace
     name = name.trim();
 
+    // Drop suffixes written after a comma ("Jane Doe, MD", "John Smith, Jr."), which would
+    // otherwise be read as "last name, first name" below. A single word before the comma
+    // ("Rahman, Md") and single letters ("Kumar, V.") stay, as those are reversed names.
+    let suffixMatch: RegExpMatchArray | null;
+    while (
+      (suffixMatch = name.match(/^(.*\S)\s*,\s*([^,]+)$/)) &&
+      /\s/.test(suffixMatch[1]) &&
+      suffixMatch[2]
+        .trim()
+        .split(/\s+/)
+        .every((word) => word.replace(/\./g, '').length > 1 && isNameSuffix(word))
+    ) {
+      name = suffixMatch[1];
+    }
+
     // Handle last name, first name
     let parts = this._parseReverseNames(name);
 
@@ -643,13 +703,10 @@ export class Contact extends Model {
     if (parts.join('').length === 0) {
       parts = [];
       parts = name.split(/\s+/);
-      if (parts.length > 0 && namePrefixes[parts[0].toLowerCase().replace(/\./, '')]) {
+      if (parts.length > 0 && namePrefixes[parts[0].toLowerCase().replace(/\./g, '')]) {
         parts = parts.slice(1);
       }
-      if (
-        parts.length > 0 &&
-        nameSuffixes[parts[parts.length - 1].toLowerCase().replace(/\./, '')]
-      ) {
+      if (parts.length > 0 && isNameSuffix(parts[parts.length - 1])) {
         parts = parts.slice(0, parts.length - 1);
       }
     }

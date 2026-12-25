@@ -232,6 +232,140 @@ test('CC/BCC: show via buttons, add tokens, cut/copy/paste between fields, delet
   await composerPage!.keyboard.press('Meta+Escape');
 });
 
+// A slow composition once lost its first letter ("ni" became "i") when re-renders landed
+// mid-composition (#2990).
+test('a slow IME composition arrives intact', async () => {
+  await mainWindow.locator('#sheet-container').click();
+  await mainWindow.keyboard.press('c');
+
+  const composerPage = await findComposer(electronApp);
+  expect(composerPage).not.toBeNull();
+
+  const composer = composerPage!.locator('.composer-inner-wrap').last();
+  await expect(composer).toBeVisible({ timeout: 5_000 });
+
+  const bodyEditable = composer.locator('[data-slate-editor]').first();
+  await bodyEditable.click();
+  await composerPage!.keyboard.type('ok ');
+
+  // Type "nihao" with a Pinyin IME, pausing between letters, then pick 你好.
+  // An IME keydown (keyCode 229) is followed by the composition update in the same
+  // frame, which is why both are sent together.
+  const cdp = await composerPage!.context().newCDPSession(composerPage!);
+  // CDP can commit a candidate even after Slate has moved the caret back.
+  // Check the native selection during preedit as well as the committed text.
+  const textBeforeCaret = () =>
+    bodyEditable.evaluate((element) => {
+      const selection = window.getSelection();
+      if (!selection?.isCollapsed || !selection.anchorNode) return '';
+      if (!element.contains(selection.anchorNode)) return '';
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      range.setEnd(selection.anchorNode, selection.anchorOffset);
+      return range.toString();
+    });
+
+  let composition = '';
+  for (const letter of 'nihao') {
+    composition += letter;
+    const keyEvent = {
+      key: 'Process',
+      code: `Key${letter.toUpperCase()}`,
+      windowsVirtualKeyCode: 229,
+      nativeVirtualKeyCode: 229,
+    };
+    await Promise.all([
+      cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...keyEvent }),
+      cdp.send('Input.imeSetComposition', {
+        text: composition,
+        selectionStart: composition.length,
+        selectionEnd: composition.length,
+      }),
+      cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...keyEvent }),
+    ]);
+    await composerPage!.waitForTimeout(250);
+    expect((await textBeforeCaret()).endsWith(composition)).toBe(true);
+  }
+  await cdp.send('Input.insertText', { text: '你好' });
+
+  await expect(bodyEditable).toContainText('ok 你好');
+  await expect.poll(textBeforeCaret).toMatch(/你好$/);
+
+  const checkPreedit = async (prefix: string, text: string) => {
+    await cdp.send('Input.imeSetComposition', {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    });
+    await composerPage!.waitForTimeout(250);
+    expect((await textBeforeCaret()).slice(-(prefix.length + text.length))).toBe(prefix + text);
+  };
+
+  await checkPreedit('你好', "da'su");
+  await checkPreedit('你好', "da'suan");
+  await cdp.send('Input.insertText', { text: '打算' });
+  await expect.poll(textBeforeCaret).toMatch(/你好打算$/);
+
+  // Replace a selected word, preserving the text on both sides of the preedit.
+  const keyboard = composerPage!.keyboard;
+  await keyboard.press('Enter');
+  await keyboard.type('ok hello world');
+  for (const _ of ' world') await keyboard.press('ArrowLeft');
+  for (const _ of 'hello') await keyboard.press('Shift+ArrowLeft');
+  expect(await bodyEditable.evaluate(() => window.getSelection()?.toString())).toBe('hello');
+
+  await checkPreedit('ok ', 'n');
+  await checkPreedit('ok ', 'nihao');
+  await cdp.send('Input.insertText', { text: '你好' });
+  await expect.poll(textBeforeCaret).toMatch(/ok 你好$/);
+  await keyboard.type('x');
+  await expect(bodyEditable).toContainText('ok 你好x world');
+
+  await cdp.detach();
+});
+
+// Chromium only spellchecks text the user typed natively (crbug.com/415712674), and Slate
+// inserts every keystroke itself, so the body relies on the UnrestrictSpellingAndGrammarForTesting
+// switch in main.js. Spelling markers aren't exposed to the DOM; turning spellcheck off removes
+// them, so the body renders identically with it on and off exactly when nothing is underlined.
+test('misspelled words in the composer body are underlined', async () => {
+  await mainWindow.locator('#sheet-container').click();
+  await mainWindow.keyboard.press('c');
+
+  const composerPage = await findComposer(electronApp);
+  expect(composerPage).not.toBeNull();
+
+  const composer = composerPage!.locator('.composer-inner-wrap').last();
+  await expect(composer).toBeVisible({ timeout: 5_000 });
+
+  const bodyEditable = composer.locator('[data-slate-editor]').first();
+  await bodyEditable.click();
+  await composerPage!.keyboard.type('Ths sentnce has sevral typos ');
+  await expect(bodyEditable).toHaveAttribute('spellcheck', 'true', { timeout: 3_000 });
+  await composerPage!.addStyleTag({
+    content: '[data-slate-editor] { caret-color: transparent !important; }',
+  });
+
+  const setSpellcheck = (value: string) =>
+    bodyEditable.evaluate((el, v) => el.setAttribute('spellcheck', v), value);
+
+  // Results arrive asynchronously from the platform spellchecker, so poll.
+  await expect
+    .poll(
+      async () => {
+        const checked = await bodyEditable.screenshot();
+        await setSpellcheck('false');
+        const unchecked = await bodyEditable.screenshot();
+        await setSpellcheck('true');
+        return checked.equals(unchecked);
+      },
+      { timeout: 10_000 }
+    )
+    .toBe(false);
+
+  await composerPage!.keyboard.press('Meta+Escape');
+});
+
 // --- Rich text formatting ---
 
 test('Cmd+B toggles bold in composer', async () => {

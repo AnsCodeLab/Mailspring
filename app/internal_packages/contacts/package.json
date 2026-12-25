@@ -5,14 +5,12 @@
   "description": "Contacts",
   "license": "GPL-3.0",
   "private": true,
-  "syncInit": true,
   "scripts": {
   },
   "engines": {
     "mailspring": "*"
   },
   "windowTypes": {
-    "default": true,
-    "contacts": true
+    "default": true
   }
 }

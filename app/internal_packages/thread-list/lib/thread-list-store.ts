@@ -73,7 +73,8 @@ class ThreadListStore extends MailspringStore {
       const focused = FocusedContentStore.focused('thread');
       const keyboard = FocusedContentStore.keyboardCursor('thread') as Thread | null;
       const viewModeAutofocuses =
-        WorkspaceStore.layoutMode() === 'split' || WorkspaceStore.topSheet().root === true;
+        FocusedPerspectiveStore.isShowingMail() &&
+        (WorkspaceStore.layoutMode() === 'split' || WorkspaceStore.topSheet().root === true);
 
       const nextQ = next.query();
       const matchers = nextQ && nextQ.matchers();
@@ -97,7 +98,8 @@ class ThreadListStore extends MailspringStore {
       };
 
       const notInSet = function (model: Thread) {
-        if (matchers) {
+        // A search's matchers say every thread matches; its results list every thread that does.
+        if (matchers && nextQ.matchersCanEvaluate()) {
           return model.matches(matchers) === false;
         } else {
           return next.offsetOfId(model.id) === -1;
@@ -105,7 +107,11 @@ class ThreadListStore extends MailspringStore {
       };
 
       if (viewModeAutofocuses && focused && notInSet(focused)) {
-        Actions.setFocus({ collection: 'thread', item: nextItemFromIndex(focusedIndex) });
+        Actions.setFocus({
+          collection: 'thread',
+          item: nextItemFromIndex(focusedIndex),
+          automatic: true,
+        });
       }
 
       if (keyboard && notInSet(keyboard)) {

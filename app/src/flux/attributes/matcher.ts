@@ -84,12 +84,36 @@ export class Matcher {
     return this.val;
   }
 
+  // False for a matcher whose evaluate() is a guess because only the database can tell, such
+  // as full-text search.
+  canEvaluate() {
+    return true;
+  }
+
+  // Whether a listed model that changed from `previous` to `updated` may have stopped matching
+  // even though evaluate() still says it matches, so a QuerySubscription must run its query
+  // again to find out.
+  mayHaveStoppedMatching(previous: Model, updated: Model) {
+    return false;
+  }
+
   evaluate(model: Model) {
     let modelValue = model[this.attr.modelKey];
     if (modelValue instanceof Function) {
       modelValue = modelValue();
     }
-    const matcherValue = this.val;
+    let matcherValue = this.val;
+
+    // Dates are compared as milliseconds so `=` is not object identity and so a
+    // numeric bound is read as the unix seconds the column stores, matching whereSQL.
+    if (modelValue instanceof Date) {
+      modelValue = modelValue.getTime();
+      if (matcherValue instanceof Date) {
+        matcherValue = matcherValue.getTime();
+      } else if (typeof matcherValue === 'number') {
+        matcherValue = matcherValue * 1000;
+      }
+    }
 
     const asId = (v) => (v && v.id ? v.id : v);
 
@@ -286,6 +310,26 @@ class NotCompositeMatcher extends AndCompositeMatcher {
   }
 }
 
+// Search also filters on these fields (`in:`, `is:starred`, `has:attachment`): a thread moved
+// to the trash must leave results that exclude `in:trash`. A listed thread that only gained an
+// indexed body still matches, and while a server search runs the sync engine saves the thread
+// of every body it stores, so those saves don't run it again.
+// `unread` is left out: opening a thread marks it read, so in an `is:unread` search each thread
+// would leave the results as it is opened, and focus would move on and mark the next one read.
+// Date filters use lastMessageReceivedTimestamp, the sort key, which already runs it again.
+function searchFilteredFieldsChanged(previous: any, updated: any) {
+  const categoryIds = (m: any) =>
+    (m.categories || [])
+      .map((c) => c.id)
+      .sort()
+      .join(',');
+  return (
+    categoryIds(previous) !== categoryIds(updated) ||
+    previous.starred !== updated.starred ||
+    previous.attachmentCount !== updated.attachmentCount
+  );
+}
+
 class StructuredSearchMatcher extends Matcher {
   _searchQuery: QueryExpression;
 
@@ -302,12 +346,20 @@ class StructuredSearchMatcher extends Matcher {
     return null;
   }
 
-  // The only way to truly check if a model matches this matcher is to run the query
-  // again and check if the model is in the results. This is too expensive, so we
-  // will always return true so models aren't excluded from the
-  // SearchQuerySubscription result set
+  // Only running the query again can tell whether a model matches, so every model counts as
+  // matching. A saved thread a search does not list therefore makes its QuerySubscription run
+  // the query again, which is how a thread whose body the sync engine just indexed joins the
+  // results (SearchQuerySubscription).
   evaluate() {
     return true;
+  }
+
+  canEvaluate() {
+    return false;
+  }
+
+  mayHaveStoppedMatching(previous: Model, updated: Model) {
+    return searchFilteredFieldsChanged(previous, updated);
   }
 
   whereSQL(klass: typeof Model) {
@@ -317,12 +369,14 @@ class StructuredSearchMatcher extends Matcher {
 
 class SearchMatcher extends Matcher {
   searchQuery: string;
+  matchLimit: number | null;
 
-  constructor(searchQuery: string) {
+  constructor(searchQuery: string, matchLimit: number | null = 1000) {
     if (typeof searchQuery !== 'string' || searchQuery.length === 0) {
       throw new Error('You must pass a string with non-zero length to search.');
     }
     super(null, null, null);
+    this.matchLimit = matchLimit;
     this.searchQuery = searchQuery
       .trim()
       .replace(/^['"]/, '')
@@ -347,8 +401,17 @@ class SearchMatcher extends Matcher {
     return true;
   }
 
+  canEvaluate() {
+    return false;
+  }
+
+  mayHaveStoppedMatching(previous: Model, updated: Model) {
+    return searchFilteredFieldsChanged(previous, updated);
+  }
+
   whereSQL(klass: typeof Model) {
     const searchTable = `${klass.name}Search`;
-    return `\`${klass.name}\`.\`id\` IN (SELECT \`content_id\` FROM \`${searchTable}\` WHERE \`${searchTable}\` MATCH '"${this.searchQuery}"*' LIMIT 1000)`;
+    const limit = this.matchLimit === null ? '' : ` LIMIT ${this.matchLimit}`;
+    return `\`${klass.name}\`.\`id\` IN (SELECT \`content_id\` FROM \`${searchTable}\` WHERE \`${searchTable}\` MATCH '"${this.searchQuery}"*'${limit})`;
   }
 }

@@ -9,9 +9,8 @@ import { MailboxPerspective } from '../../src/mailbox-perspective';
 import CategoryStore from '../../src/flux/stores/category-store';
 import { AccountStore } from '../../src/flux/stores/account-store';
 import FocusedPerspectiveStore from '../../src/flux/stores/focused-perspective-store';
-import SectionStore from '../../src/flux/stores/section-store';
+import WorkspaceStore from '../../src/flux/stores/workspace-store';
 import * as Actions from '../../src/flux/actions';
-import { _focusAccounts } from '../../internal_packages/account-sidebar/lib/account-commands';
 
 describe('FocusedPerspectiveStore', function () {
   beforeEach(function () {
@@ -64,7 +63,8 @@ describe('FocusedPerspectiveStore', function () {
       FocusedPerspectiveStore._initializeFromSavedState();
       expect(FocusedPerspectiveStore._setPerspective).toHaveBeenCalledWith(
         this.default,
-        this.default.accountIds
+        this.default.accountIds,
+        { keepSection: true }
       );
     });
 
@@ -77,7 +77,8 @@ describe('FocusedPerspectiveStore', function () {
       FocusedPerspectiveStore._initializeFromSavedState();
       expect(FocusedPerspectiveStore._setPerspective).toHaveBeenCalledWith(
         this.default,
-        this.default.accountIds
+        this.default.accountIds,
+        { keepSection: true }
       );
 
       AppEnv.savedState.sidebarAccountIds = [1, 2, 3];
@@ -88,7 +89,8 @@ describe('FocusedPerspectiveStore', function () {
       FocusedPerspectiveStore._initializeFromSavedState();
       expect(FocusedPerspectiveStore._setPerspective).toHaveBeenCalledWith(
         this.default,
-        this.default.accountIds
+        this.default.accountIds,
+        { keepSection: true }
       );
     });
 
@@ -101,7 +103,8 @@ describe('FocusedPerspectiveStore', function () {
       FocusedPerspectiveStore._initializeFromSavedState();
       expect(FocusedPerspectiveStore._setPerspective).toHaveBeenCalledWith(
         this.default,
-        this.default.accountIds
+        this.default.accountIds,
+        { keepSection: true }
       );
     });
 
@@ -114,7 +117,8 @@ describe('FocusedPerspectiveStore', function () {
       FocusedPerspectiveStore._initializeFromSavedState();
       expect(FocusedPerspectiveStore._setPerspective).toHaveBeenCalledWith(
         AppEnv.savedState.perspective,
-        [1]
+        [1],
+        { keepSection: true }
       );
     });
 
@@ -127,7 +131,8 @@ describe('FocusedPerspectiveStore', function () {
       FocusedPerspectiveStore._initializeFromSavedState();
       expect(FocusedPerspectiveStore._setPerspective).toHaveBeenCalledWith(
         AppEnv.savedState.perspective,
-        [1, 2]
+        [1, 2],
+        { keepSection: true }
       );
 
       AppEnv.savedState.sidebarAccountIds = [1, 2];
@@ -140,7 +145,8 @@ describe('FocusedPerspectiveStore', function () {
       FocusedPerspectiveStore._initializeFromSavedState();
       expect(FocusedPerspectiveStore._setPerspective).toHaveBeenCalledWith(
         AppEnv.savedState.perspective,
-        [1, 2]
+        [1, 2],
+        { keepSection: true }
       );
 
       AppEnv.savedState.sidebarAccountIds = [1];
@@ -153,7 +159,8 @@ describe('FocusedPerspectiveStore', function () {
       FocusedPerspectiveStore._initializeFromSavedState();
       expect(FocusedPerspectiveStore._setPerspective).toHaveBeenCalledWith(
         AppEnv.savedState.perspective,
-        [1]
+        [1],
+        { keepSection: true }
       );
     });
   });
@@ -194,72 +201,84 @@ describe('FocusedPerspectiveStore', function () {
       expect(FocusedPerspectiveStore.current().categories()).toEqual([this.userCategory]);
     }));
 
-  describe('_setPerspective', () =>
+  describe('_setPerspective', function () {
     it('should not trigger if the perspective is already focused', function () {
       FocusedPerspectiveStore._setPerspective(this.inboxPerspective);
       (FocusedPerspectiveStore.trigger as jasmine.Spy).reset();
       FocusedPerspectiveStore._setPerspective(this.inboxPerspective);
       expect(FocusedPerspectiveStore.trigger).not.toHaveBeenCalled();
-    }));
-
-  describe('_setPerspective while another section is active', function () {
-    it('does not change the root sheet outside mail', function () {
-      spyOn(SectionStore, 'current').andReturn('calendar');
-      // The spec window never defines the Threads sheet, so give the perspective a real target.
-      spyOn(this.userPerspective, 'sheet').andReturn({ id: 'SpecSheet' });
-      spyOn(Actions, 'selectRootSheet');
-      spyOn(Actions, 'popToRootSheet');
-      FocusedPerspectiveStore._setPerspective(this.userPerspective);
-      expect(Actions.selectRootSheet).not.toHaveBeenCalled();
-      expect(Actions.popToRootSheet).not.toHaveBeenCalled();
     });
 
-    it('records the perspective sheet as the sheet Mail returns to', function () {
-      spyOn(SectionStore, 'current').andReturn('calendar');
-      const sheet = { id: 'SpecSheet' };
-      spyOn(this.userPerspective, 'sheet').andReturn(sheet);
-      spyOn(SectionStore, 'setMailRootSheet');
-      FocusedPerspectiveStore._setPerspective(this.userPerspective);
-      expect(SectionStore.setMailRootSheet).toHaveBeenCalledWith(sheet);
-    });
-  });
-
-  describe('mail-directed actions while another section is active', function () {
-    let section: { dispose(): void };
-
-    beforeEach(function () {
-      spyOn(Actions, 'selectRootSheet');
-      spyOn(Actions, 'popToRootSheet');
-      spyOn(AppEnv, 'isVisible').andReturn(true);
-      SectionStore._resetForSpecs();
-      section = SectionStore.registerSection({
-        id: 'calendar',
-        title: 'Calendar',
-        icon: () => null,
-        order: 10,
-        rootSheet: () => null,
+    describe('while another section shows', function () {
+      beforeEach(function () {
+        // Sheet.Threads and Sheet.Drafts are only defined in the main window.
+        this.threadsSheet = { id: 'Threads', root: true };
+        this.draftsSheet = { id: 'Drafts', root: true };
+        this.otherSection = { id: 'OtherSection', root: true };
+        spyOn(this.inboxPerspective, 'sheet').andReturn(this.threadsSheet);
+        spyOn(this.userPerspective, 'sheet').andReturn(this.draftsSheet);
+        spyOn(WorkspaceStore, 'rootSheet').andReturn(this.otherSection);
+        spyOn(WorkspaceStore, 'topSheet').andReturn(this.otherSection);
+        spyOn(Actions, 'selectRootSheet');
+        spyOn(Actions, 'popToRootSheet');
+        FocusedPerspectiveStore._current = this.userPerspective;
       });
-      SectionStore._onSelectSection('calendar');
-    });
 
-    afterEach(function () {
-      section.dispose();
-      SectionStore._resetForSpecs();
-    });
+      it('switches to mail for a mailbox the user picked', function () {
+        FocusedPerspectiveStore._setPerspective(this.inboxPerspective);
+        expect(Actions.selectRootSheet).toHaveBeenCalledWith(this.threadsSheet);
+      });
 
-    it('navigation:go-to-inbox returns to mail', function () {
-      AppEnv.commands.dispatch('navigation:go-to-inbox');
-      expect(SectionStore.current()).toBe('mail');
-    });
+      it('keeps the mailbox when the section refuses to be left', function () {
+        const saved = AppEnv.savedState.perspective;
+        FocusedPerspectiveStore._setPerspective(this.inboxPerspective);
+        expect(Actions.selectRootSheet).toHaveBeenCalledWith(this.threadsSheet);
+        expect(FocusedPerspectiveStore.current()).toBe(this.userPerspective);
+        expect(AppEnv.savedState.perspective).toBe(saved);
+      });
 
-    it('ensureCategoryIsFocused returns to mail', function () {
-      Actions.ensureCategoryIsFocused('inbox', [this.account.id]);
-      expect(SectionStore.current()).toBe('mail');
-    });
+      it('stays in the section for a change made with keepSection', function () {
+        FocusedPerspectiveStore._setPerspective(this.inboxPerspective, undefined, {
+          keepSection: true,
+        });
+        expect(Actions.selectRootSheet).not.toHaveBeenCalled();
+        expect(FocusedPerspectiveStore.current()).toBe(this.inboxPerspective);
+      });
 
-    it('focusing an account returns to mail', function () {
-      _focusAccounts([this.account]);
-      expect(SectionStore.current()).toBe('mail');
+      it('stays in the section when the focused folder disappears', function () {
+        const goneInbox = this.inboxCategory.clone();
+        goneInbox.id = 'gone-id';
+        (FocusedPerspectiveStore as any)._current = MailboxPerspective.forCategory(goneInbox);
+        FocusedPerspectiveStore._initialized = true;
+        spyOn(FocusedPerspectiveStore, '_defaultPerspective').andReturn(this.inboxPerspective);
+        FocusedPerspectiveStore._onCategoryStoreChanged();
+        expect(FocusedPerspectiveStore.current()).toBe(this.inboxPerspective);
+        expect(Actions.selectRootSheet).not.toHaveBeenCalled();
+      });
+
+      it('stays in the section while the mailbox is still initializing', function () {
+        AppEnv.savedState.perspective = undefined;
+        FocusedPerspectiveStore._initialized = false;
+        spyOn(FocusedPerspectiveStore, '_defaultPerspective').andReturn(this.inboxPerspective);
+        FocusedPerspectiveStore._onCategoryStoreChanged();
+        expect(FocusedPerspectiveStore.current()).toBe(this.inboxPerspective);
+        expect(Actions.selectRootSheet).not.toHaveBeenCalled();
+      });
+
+      it('stays in the section when an account is added or removed', function () {
+        spyOn(FocusedPerspectiveStore, '_defaultPerspective').andReturn(this.inboxPerspective);
+        Actions.focusDefaultMailboxPerspectiveForAccounts([this.account.id], { keepSection: true });
+        expect(FocusedPerspectiveStore.current()).toBe(this.inboxPerspective);
+        expect(Actions.selectRootSheet).not.toHaveBeenCalled();
+      });
+
+      it('still changes mail sheets with keepSection when mail is showing', function () {
+        (WorkspaceStore.rootSheet as jasmine.Spy).andReturn(this.draftsSheet);
+        FocusedPerspectiveStore._setPerspective(this.inboxPerspective, undefined, {
+          keepSection: true,
+        });
+        expect(Actions.selectRootSheet).toHaveBeenCalledWith(this.threadsSheet);
+      });
     });
   });
 });

@@ -126,6 +126,15 @@ export const queueTasks = create('queueTasks', ActionScopeMainWindow);
 export const cancelTask = create('cancelTask', ActionScopeMainWindow);
 
 /*
+  Public: Restart an {Account}'s sync process with its current settings, which the process
+  reads only at launch. Fired when onboarding reconnects an account; an account without a
+  running process is launched by `ensureClients` instead.
+
+  *Scope: Main Window*
+  */
+export const restartAccountSync = create('restartAccountSync', ActionScopeMainWindow);
+
+/*
   Public: Queue a task that does not require processing, placing it on the undo stack only.
   *Scope: Main Window*
   */
@@ -206,13 +215,6 @@ export const updateContainerFolderDefault = create(
 export const selectRootSheet = create('selectRootSheet', ActionScopeWindow);
 
 /*
-  Public: Switch the main window to a top-level section (mail, calendar, contacts).
-
-  *Scope: Window*
-  */
-export const selectSection = create('selectSection', ActionScopeWindow);
-
-/*
   Public: Toggle whether a particular column is visible. Call this action
   with one of the Sheet location constants:
 
@@ -247,6 +249,9 @@ export const setCursorPosition = create('setCursorPosition', ActionScopeWindow);
   ```
   Actions.setFocus(collection: 'thread', item: <Thread>)
   ```
+
+  Pass `automatic: true` when the app moves the focus itself rather than the user choosing
+  the item. See {FocusedContentStore::didFocusAutomatically}.
   */
 export const setFocus = create('setFocus', ActionScopeWindow);
 
@@ -453,13 +458,16 @@ export const composeNewDraftToRecipient = create('composeNewDraftToRecipient', A
   */
 export const sendDraft = create('sendDraft', ActionScopeWindow);
 /*
-  Public: Fired when a draft is successfully sent
+  Public: Fired when a draft is successfully sent, or could not be sent. The send task finishes
+  in the main window, but the draft may have been sent from a thread popout, which shows the
+  message as sending until it hears one of these.
+
   *Scope: Global*
 
   Recieves the id of the message that was sent
   */
-export const draftDeliverySucceeded = create('draftDeliverySucceeded', ActionScopeMainWindow);
-export const draftDeliveryFailed = create('draftDeliveryFailed', ActionScopeMainWindow);
+export const draftDeliverySucceeded = create('draftDeliverySucceeded', ActionScopeGlobal);
+export const draftDeliveryFailed = create('draftDeliveryFailed', ActionScopeGlobal);
 
 /*
   Public: Destroys the draft with the given ID. This Action is handled by the {DraftStore},
@@ -531,6 +539,18 @@ export const popToRootSheet = create('popToRootSheet', ActionScopeWindow);
   */
 export const pushSheet = create('pushSheet', ActionScopeWindow);
 
+/*
+  Public: Replace the Sheet stack maintained by the {WorkspaceStore} in one change, with no
+  push animation. The first sheet must be a root sheet.
+
+  *Scope: Window*
+
+  ```javascript
+  Actions.showSheetStack([WorkspaceStore.Sheet.Views, WorkspaceStore.Sheet.ViewPage])
+  ```
+  */
+export const showSheetStack = create('showSheetStack', ActionScopeWindow);
+
 export const addMailRule = create('addMailRule', ActionScopeWindow);
 export const reorderMailRule = create('reorderMailRule', ActionScopeWindow);
 export const updateMailRule = create('updateMailRule', ActionScopeWindow);
@@ -554,17 +574,19 @@ export const previousSearchResult = create('previousSearchResult', ActionScopeWi
 // Actions for the signature preferences and shared with the composer
 export const upsertSignature = create('upsertSignature', ActionScopeWindow);
 export const removeSignature = create('removeSignature', ActionScopeWindow);
-export const selectSignature = create('selectSignature', ActionScopeWindow);
-export const toggleAccount = create('toggleAccount', ActionScopeWindow);
+export const setDefaultSignature = create('setDefaultSignature', ActionScopeWindow);
 
 export const expandSyncState = create('expandSyncState', ActionScopeWindow);
 
 export const searchQuerySubmitted = create('searchQuerySubmitted', ActionScopeWindow);
 export const searchQueryChanged = create('searchQueryChanged', ActionScopeWindow);
 export const searchCompleted = create('searchCompleted', ActionScopeWindow);
+export const remoteSearchResultReceived = create('remoteSearchResultReceived', ActionScopeWindow);
+export const mailsyncProcessExited = create('mailsyncProcessExited', ActionScopeWindow);
 
 // Calendar
 export const focusCalendarEvent = create('focusCalendarEvent', ActionScopeWindow);
+export const openNewCalendarEvent = create('openNewCalendarEvent', ActionScopeWindow);
 
 // Templates
 export const insertTemplateId = create('insertTemplateId', ActionScopeWindow);

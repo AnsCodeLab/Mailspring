@@ -1,19 +1,41 @@
-import moment from 'moment';
+import React from 'react';
+import moment, { Moment } from 'moment';
+import momentTz from 'moment-timezone';
+import { withSmallMeridiem } from 'mailspring-component-kit';
 import {
+  CalendarDate,
   Utils,
+  AccountStore,
   Calendar,
+  CalendarConflict,
   Actions,
   DateUtils,
   Event,
   ICSEventHelpers,
   SyncbackEventTask,
-  TaskQueue,
   localized,
   CalendarDateUtils,
+  CalendarUtils,
+  DraftFactory,
 } from 'mailspring-exports';
-import { MIN_EVENT_DURATION_SECONDS } from './calendar-constants';
-import { EventOccurrence, isTimed } from './calendar-data-source';
+import { ShowAsOption, defaultShowAs } from './show-as-selector';
+import { defaultAlarms } from './alert-selector';
+import {
+  MIN_EVENT_DURATION_SECONDS,
+  DEFAULT_TIMED_EVENT_DURATION_SECONDS,
+} from './calendar-constants';
+import { EventOccurrence, TimedOccurrence, coveredDates, isTimed } from './calendar-data-source';
 import { dayFraction } from './week-view-helpers';
+import { canRespondToEvent, isOrganizer } from './calendar-rsvp';
+import type { EventChange } from './recurring-event-actions';
+
+export function dateOf(m: Moment): CalendarDate {
+  return CalendarDateUtils.calendarDateFromUnix(m.unix());
+}
+
+export function momentOf(date: CalendarDate): Moment {
+  return moment.unix(CalendarDateUtils.dayStartUnix(date));
+}
 
 // Cache of calendar colors synced from CalDAV servers
 const calendarColorCache: Map<string, string> = new Map();
@@ -172,13 +194,14 @@ export function calcColor(calendarId: string) {
 }
 
 /**
- * Get event styling colors for Apple Calendar-style appearance.
+ * An event's colors, from its calendar's.
  * Returns colors for the background (light), left band (solid), and text.
  */
 export function calcEventColors(calendarId: string): {
   background: string;
   band: string;
   text: string;
+  selectedText: string;
 } {
   const baseColor = calcColor(calendarId);
   const parsed = parseColor(baseColor);
@@ -189,10 +212,12 @@ export function calcEventColors(calendarId: string): {
       background: baseColor,
       band: baseColor,
       text: 'inherit',
+      selectedText: 'white',
     };
   }
 
   const { r, g, b } = parsed;
+  const selectedText = textColorOnFill(parsed);
 
   const textParsed = getThemeTextColor();
   const mix = 0.4; // 40% calendar color, 60% theme text color
@@ -207,57 +232,21 @@ export function calcEventColors(calendarId: string): {
     band: `rgb(${r}, ${g}, ${b})`,
     // Calendar color mixed with theme text color for readability
     text: `rgb(${tr}, ${tg}, ${tb})`,
+    // Selection fills with the band color, so its text must read against that
+    selectedText,
   };
 }
 
-// Common video meeting URL patterns and their display names
-const MEETING_URL_PATTERNS: { pattern: RegExp; display: string }[] = [
-  { pattern: /zoom\.us/i, display: 'zoom.us' },
-  { pattern: /meet\.google\.com/i, display: 'meet.google.com' },
-  { pattern: /teams\.microsoft\.com/i, display: 'teams.microsoft.com' },
-  { pattern: /webex\.com/i, display: 'webex.com' },
-  { pattern: /gotomeeting\.com/i, display: 'gotomeeting.com' },
-  { pattern: /whereby\.com/i, display: 'whereby.com' },
-  { pattern: /around\.co/i, display: 'around.co' },
-  { pattern: /meet\.jit\.si/i, display: 'meet.jit.si' },
-  { pattern: /discord\.gg/i, display: 'discord.gg' },
-  { pattern: /slack\.com\/calls/i, display: 'slack.com' },
-  { pattern: /chime\.aws/i, display: 'chime.aws' },
-  { pattern: /bluejeans\.com/i, display: 'bluejeans.com' },
-  { pattern: /appear\.in/i, display: 'appear.in' },
-  { pattern: /livestorm\.co/i, display: 'livestorm.co' },
-  { pattern: /hopin\.com/i, display: 'hopin.com' },
-  { pattern: /loom\.com/i, display: 'loom.com' },
-  { pattern: /tuple\.app/i, display: 'tuple.app' },
-  { pattern: /pop\.com/i, display: 'pop.com' },
-  { pattern: /cal\.com/i, display: 'cal.com' },
-  { pattern: /calendly\.com/i, display: 'calendly.com' },
-  { pattern: /facetime:/i, display: 'FaceTime' },
-];
-
-/**
- * Extract a meeting URL domain from location or description text.
- * Returns the friendly domain name (e.g., "zoom.us", "meet.google.com") or null.
- */
-export function extractMeetingDomain(location: string, description: string): string | null {
-  const textToSearch = `${location} ${description}`;
-
-  // First check for known meeting platforms
-  for (const { pattern, display } of MEETING_URL_PATTERNS) {
-    if (pattern.test(textToSearch)) {
-      return display;
-    }
-  }
-
-  // Fall back to extracting domain from any URL in location field
-  const urlMatch = location.match(/https?:\/\/([^/\s]+)/i);
-  if (urlMatch) {
-    const domain = urlMatch[1].toLowerCase();
-    // Remove www. prefix if present
-    return domain.replace(/^www\./, '');
-  }
-
-  return null;
+/** Black or white, whichever contrasts more with the fill (WCAG 2 relative luminance). */
+export function textColorOnFill({ r, g, b }: { r: number; g: number; b: number }): string {
+  const linear = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  const contrastWithWhite = 1.05 / (luminance + 0.05);
+  const contrastWithBlack = (luminance + 0.05) / 0.05;
+  return contrastWithBlack > contrastWithWhite ? 'black' : 'white';
 }
 
 /**
@@ -312,8 +301,143 @@ export function clampEnd(startUnix: number, endUnix: number, isAllDay: boolean):
 }
 
 /**
- * Format an event's time range for display (e.g., "12 – 1PM").
- * Only returns a string for events that are 1 hour or longer.
+ * The zone an editor's time fields read in: the event's zone, or the machine's when tzdata
+ * cannot place it (an Outlook display name), since a save then keeps the instant shown.
+ */
+export function fieldZone(timezone: string): string {
+  return CalendarUtils.resolveIanaZone(timezone) || DateUtils.timeZone;
+}
+
+/** The instant whose wall clock in `toZone` is the one `unix` shows in `fromZone`. */
+export function sameWallClockIn(unix: number, fromZone: string, toZone: string): number {
+  const wallClock = momentTz.tz(unix * 1000, fromZone).format('YYYY-MM-DDTHH:mm:ss');
+  return momentTz.tz(wallClock, toZone).unix();
+}
+
+/** The slot and calendar a new event opens with; the panel holds every edit after that. */
+export interface NewEventDraft {
+  start: number;
+  end: number;
+  isAllDay: boolean;
+  calendarId: string;
+  accountId: string;
+  /** Until set in the panel, the default for `isAllDay`. */
+  alarms?: string[];
+}
+
+/** An event that does not exist yet, as an occurrence, so the grid draws it like any other. */
+export function newEventOccurrence(id: string, draft: NewEventDraft): EventOccurrence {
+  const { start, end, isAllDay, calendarId, accountId } = draft;
+  const shared = {
+    id,
+    accountId,
+    calendarId,
+    title: '',
+    description: '',
+    location: '',
+    isRecurring: false,
+    isCancelled: false,
+    isPending: false,
+    isMine: true,
+    isException: false,
+    isFree: defaultShowAs(isAllDay) === 'TRANSPARENT',
+    organizer: null,
+    attendees: [],
+  };
+  if (isAllDay) {
+    // The all-day toggle leaves the end at its wall-clock time; the save (createAllDayEndTime)
+    // covers through that instant's day, so step inside the end before reading its date.
+    const startDate = CalendarDateUtils.calendarDateFromUnix(start);
+    const endDate = CalendarDateUtils.calendarDateFromUnix(end - 1);
+    return { ...shared, isAllDay: true, startDate, endDate };
+  }
+  return { ...shared, isAllDay: false, start, end, ...coveredDates(start, end, false) };
+}
+
+/**
+ * A time as compact as the locale allows: a 12-hour clock drops the space before a trailing
+ * meridiem, and ":00" on the hour ("10AM"); a 24-hour clock keeps the minutes ("10:00"), where a
+ * bare "10" would not read as a time.
+ */
+export function formatShortTime(unix: number): string {
+  const time = moment.unix(unix);
+  return time.format(shortTimeFormat(time));
+}
+
+function shortTimeFormat(time: moment.Moment): string {
+  const tight = DateUtils.tightTimeFormat();
+  // moment's LT uses h for a 12-hour clock and H for a 24-hour one, as in time-picker.tsx
+  if (!/h/.test(tight)) {
+    return tight;
+  }
+  return time.minutes() === 0 ? tight.replace(/[:.]mm/, '') : tight;
+}
+
+export const BarStartTime = ({ event }: { event: TimedOccurrence }) => (
+  <span className="event-bar-time">{withSmallMeridiem(formatShortTime(event.start))} </span>
+);
+
+export const BarEndTime = ({ event }: { event: TimedOccurrence }) => (
+  <span className="event-bar-end-time">
+    {withSmallMeridiem(localized('ends %@', formatShortTime(event.end)))}
+  </span>
+);
+
+/**
+ * A range in formatShortTime's terms, naming the meridiem once when both ends share it:
+ * "7:30–8:30PM", "11:30AM–12PM". In the machine's zone, or `zone`.
+ */
+export function formatShortTimeRange(startUnix: number, endUnix: number, zone?: string): string {
+  const at = (unix: number) => (zone ? momentTz.tz(unix * 1000, zone) : moment.unix(unix));
+  const start = at(startUnix);
+  const end = at(endUnix);
+  let startFormat = shortTimeFormat(start);
+  // Only a meridiem standing alone at either end; lb's "[Auer]" literal and ne's "Aको" stay whole.
+  const separateMeridiem = /^[aA]\s+|\s*[aA]$/;
+  if (/h/.test(startFormat) && start.format('A') === end.format('A')) {
+    startFormat = startFormat.replace(separateMeridiem, '');
+  }
+  return `${start.format(startFormat)}\u2009–\u2009${end.format(shortTimeFormat(end))}`;
+}
+
+/** A conflict on one line, "Standup, 9–9:30AM", naming its day when it isn't the day shown. */
+export function formatConflict(conflict: CalendarConflict, shownDayUnix: number): string {
+  const start = moment.unix(conflict.start);
+  const day = start.isSame(moment.unix(shownDayUnix), 'day')
+    ? ''
+    : `${start.format('ddd, MMM D')}, `;
+  const title = conflict.title || localized('(No title)');
+  return `${title}, ${day}${formatShortTimeRange(conflict.start, conflict.end)}`;
+}
+
+/** The line under a search result: the day, or days, and for a timed occurrence its times. */
+export function formatOccurrenceTime(event: EventOccurrence): string {
+  if (event.isAllDay === true) {
+    const first = moment.unix(CalendarDateUtils.dayStartUnix(event.startDate));
+    if (event.startDate === event.endDate) {
+      return first.format('ddd, MMM D, YYYY');
+    }
+    const last = moment.unix(CalendarDateUtils.dayStartUnix(event.endDate));
+    return `${first.format('MMM D')} - ${last.format('MMM D, YYYY')}`;
+  }
+  const start = moment.unix(event.start);
+  const end = moment.unix(event.end);
+  if (start.isSame(end, 'day')) {
+    return `${start.format('ddd, MMM D')} \u00B7 ${formatShortTimeRange(event.start, event.end)}`;
+  }
+  return `${start.format('MMM D')}, ${formatShortTime(event.start)} – ${end.format('MMM D')}, ${formatShortTime(event.end)}`;
+}
+
+/** An event's hover text on the grid: its full title, when it happens, and where. */
+export function formatEventTooltip(event: EventOccurrence): string {
+  return [event.title || localized('(No title)'), formatOccurrenceTime(event), event.location]
+    .filter(Boolean)
+    .join('\n');
+}
+
+/**
+ * Format an event's time range for display (e.g., "12–1PM").
+ * Only for events of 45 minutes or more, whose box has room for a second line.
  * Returns null for shorter events or all-day events.
  */
 export function formatEventTimeRange(
@@ -324,39 +448,10 @@ export function formatEventTimeRange(
   if (isAllDay) {
     return null;
   }
-
-  const durationMinutes = (endUnix - startUnix) / 60;
-  if (durationMinutes < 60) {
+  if ((endUnix - startUnix) / 60 < 45) {
     return null;
   }
-
-  const startDate = new Date(startUnix * 1000);
-  const endDate = new Date(endUnix * 1000);
-
-  const formatTime = (date: Date, includeAmPm: boolean) => {
-    let hours = date.getHours();
-    const minutes = date.getMinutes();
-    const ampm = hours >= 12 ? 'PM' : 'AM';
-    hours = hours % 12;
-    if (hours === 0) hours = 12;
-
-    let timeStr = String(hours);
-    if (minutes > 0) {
-      timeStr += ':' + String(minutes).padStart(2, '0');
-    }
-    if (includeAmPm) {
-      timeStr += ampm;
-    }
-    return timeStr;
-  };
-
-  const startAmPm = startDate.getHours() >= 12 ? 'PM' : 'AM';
-  const endAmPm = endDate.getHours() >= 12 ? 'PM' : 'AM';
-
-  // Only include AM/PM on start time if it differs from end time
-  const includeStartAmPm = startAmPm !== endAmPm;
-
-  return `${formatTime(startDate, includeStartAmPm)} – ${formatTime(endDate, true)}`;
+  return formatShortTimeRange(startUnix, endUnix);
 }
 
 /**
@@ -367,6 +462,22 @@ export function getEditableCalendars(
   disabledCalendars: string[]
 ): Calendar[] {
   return calendars.filter((c) => !c.readOnly && !disabledCalendars.includes(c.id));
+}
+
+/**
+ * The calendar a new event starts on: one of the user's own in the account Mail would send a new
+ * message from, so an invitation goes out from that address, else the first editable one.
+ */
+export function defaultCalendarForNewEvent(
+  calendars: Calendar[],
+  disabledCalendars: string[]
+): Calendar | null {
+  const editable = getEditableCalendars(calendars, disabledCalendars);
+  const account = DraftFactory._accountForNewDraft();
+  const own = editable.find(
+    (c) => c.accountId === account.id && !CalendarUtils.isSomeoneElsesCalendar(c)
+  );
+  return own || editable[0] || null;
 }
 
 /**
@@ -399,18 +510,30 @@ export interface CreateCalendarEventOptions {
   isAllDay: boolean;
   calendarId: string;
   accountId: string;
+  /** The zone a timed event's times are written in; the machine's when omitted. */
+  timezone?: string;
   description?: string;
   location?: string;
   attendees?: Array<{ email: string; name?: string }>;
   recurrenceRule?: string;
-  timezone?: string;
+  transparency?: ShowAsOption;
+  /** The default for `isAllDay` when omitted. */
+  alarms?: string[];
 }
 
-/**
- * Create a new calendar event, queue the syncback task, and focus the event.
- * Shared by CalendarEventPopover and QuickEventPopover.
- */
-export async function createCalendarEvent(options: CreateCalendarEventOptions): Promise<void> {
+/** The account, as the ORGANIZER the ICS helpers name once an event has guests. */
+export function organizerForAccount(
+  accountId: string
+): { email: string; name?: string } | undefined {
+  const account = AccountStore.accountForId(accountId);
+  return account ? { email: account.emailAddress, name: account.name } : undefined;
+}
+
+/** Builds a new calendar event and queues its creation. */
+export function queueNewCalendarEvent(options: CreateCalendarEventOptions): {
+  event: Event;
+  task: SyncbackEventTask;
+} {
   const icsuid = ICSEventHelpers.generateUID();
   const ics = ICSEventHelpers.createICSString({
     uid: icsuid,
@@ -418,11 +541,14 @@ export async function createCalendarEvent(options: CreateCalendarEventOptions): 
     start: options.start,
     end: options.end,
     isAllDay: options.isAllDay,
-    timezone: options.timezone || DateUtils.timeZone,
+    timezone: options.timezone ?? DateUtils.timeZone,
     description: options.description,
     location: options.location,
+    organizer: organizerForAccount(options.accountId),
     attendees: options.attendees,
     recurrenceRule: options.recurrenceRule,
+    transparency: options.transparency ?? defaultShowAs(options.isAllDay),
+    alarms: options.alarms ?? defaultAlarms(options.isAllDay),
   });
 
   const event = new Event({
@@ -441,13 +567,7 @@ export async function createCalendarEvent(options: CreateCalendarEventOptions): 
     accountId: options.accountId,
   });
   Actions.queueTask(task);
-
-  try {
-    await TaskQueue.waitForPerformRemote(task);
-    Actions.focusCalendarEvent({ id: event.id, start: event.recurrenceStart });
-  } catch (error) {
-    console.error('Failed to sync new event to server:', error);
-  }
+  return { event, task };
 }
 
 /**
@@ -457,4 +577,214 @@ export async function createCalendarEvent(options: CreateCalendarEventOptions): 
 export function centerGridScroll(viewportEl: HTMLElement, selectedEvent?: EventOccurrence): void {
   const fraction = selectedEvent && isTimed(selectedEvent) ? dayFraction(selectedEvent.start) : 0.5;
   viewportEl.scrollTop = viewportEl.scrollHeight * fraction - viewportEl.clientHeight / 2;
+}
+
+export type ArrowDirection = 'up' | 'down' | 'left' | 'right';
+
+/**
+ * One visible day an event is drawn on, counted from the first; the span it covers down that day;
+ * and, among events side by side, its place from the left.
+ */
+export interface DayPlacement {
+  occurrence: EventOccurrence;
+  dayIndex: number;
+  top: number;
+  bottom: number;
+  order: number;
+}
+
+/**
+ * The event an arrow steps to, from the first day `fromId` is drawn on. Left and Right go to the
+ * next event beside this one that overlaps it, then on to the next day with events: there to the
+ * overlapping event on the side they come in from, or failing that the one starting nearest the
+ * same height. They stop at the last day shown.
+ */
+export function eventInDirection(
+  placements: DayPlacement[],
+  fromId: string,
+  direction: ArrowDirection
+): EventOccurrence | null {
+  const from = placements
+    .filter((p) => p.occurrence.id === fromId)
+    .sort((a, b) => a.dayIndex - b.dayIndex)[0];
+  if (!from) return null;
+  const others = (dayIndex: number) =>
+    placements
+      .filter((p) => p.dayIndex === dayIndex && p.occurrence.id !== fromId)
+      .sort((a, b) => a.top - b.top || a.order - b.order);
+
+  if (direction === 'up' || direction === 'down') {
+    const ahead = others(from.dayIndex).filter((p) =>
+      direction === 'down' ? p.top > from.top : p.top < from.top
+    );
+    if (ahead.length === 0) return null;
+    const rowTop = direction === 'down' ? ahead[0].top : ahead[ahead.length - 1].top;
+    const row = ahead.filter((p) => p.top === rowTop);
+    const distance = (p: DayPlacement) => Math.abs(p.order - from.order);
+    return row.reduce((best, p) => (distance(p) < distance(best) ? p : best)).occurrence;
+  }
+
+  const step = direction === 'right' ? 1 : -1;
+  const overlaps = (p: DayPlacement) =>
+    p.top === from.top || (p.top < from.bottom && p.bottom > from.top);
+  // The leftmost of them going right, the rightmost going left; the earliest of a tie.
+  const nearestSide = (candidates: DayPlacement[]) => {
+    const orders = candidates.map((p) => p.order);
+    const edge = step > 0 ? Math.min(...orders) : Math.max(...orders);
+    return candidates.find((p) => p.order === edge).occurrence;
+  };
+
+  const beside = others(from.dayIndex).filter(
+    (p) => overlaps(p) && (p.order - from.order) * step > 0
+  );
+  if (beside.length > 0) return nearestSide(beside);
+
+  const indexes = placements.map((p) => p.dayIndex);
+  const [first, last] = [Math.min(...indexes), Math.max(...indexes)];
+  for (
+    let dayIndex = from.dayIndex + step;
+    dayIndex >= first && dayIndex <= last;
+    dayIndex += step
+  ) {
+    const day = others(dayIndex);
+    if (day.length === 0) continue;
+
+    const overlapping = day.filter(overlaps);
+    if (overlapping.length > 0) return nearestSide(overlapping);
+
+    const distance = (p: DayPlacement) => Math.abs(p.top - from.top);
+    return day.reduce((best, p) => {
+      if (distance(p) !== distance(best)) return distance(p) < distance(best) ? p : best;
+      // Coming in from the right, a row is entered at its right end.
+      return p.top === best.top && step < 0 ? p : best;
+    }).occurrence;
+  }
+  return null;
+}
+
+// A description is markup from whoever sent the invitation. DOMParser's document is inert, so the
+// images it references are never fetched.
+export function extractNotesFromDescription(description: string) {
+  const doc = new DOMParser().parseFromString(description, 'text/html');
+  const descriptionRoot = doc.body;
+
+  // The parsed document has no layout, so block boundaries become newlines here; Google writes
+  // each line of a description as <br>-separated HTML.
+  descriptionRoot.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
+  descriptionRoot
+    .querySelectorAll('p, div, li, tr, h1, h2, h3, h4, h5, h6, blockquote')
+    .forEach((block) => block.append('\n'));
+
+  // The parser moves <meta> tags that lead the description into <head>.
+  const els = doc.querySelectorAll('meta[itemprop=description]');
+  let notes: string = null;
+  if (els.length) {
+    notes = Array.from(els)
+      .map((el) => (el as HTMLMetaElement).content)
+      .join('\n');
+  } else {
+    notes = descriptionRoot.textContent;
+  }
+  // eslint-disable-next-line no-constant-condition
+  while (true) {
+    const nextNotes = notes.replace('\n\n', '\n');
+    if (nextNotes === notes) {
+      break;
+    }
+    notes = nextNotes;
+  }
+  return notes;
+}
+
+/** Anyone on the guest list besides the organizer, whom a change would email. */
+export function hasGuests(event: EventOccurrence): boolean {
+  return event.attendees.some((a) => !isOrganizer(event, a));
+}
+
+export type PanelField =
+  | 'title'
+  | 'times'
+  | 'timezone'
+  | 'allDay'
+  | 'repeat'
+  | 'invitees'
+  | 'location'
+  | 'notes'
+  | 'showAs'
+  | 'alert';
+
+const PANEL_FIELDS: PanelField[] = [
+  'title',
+  'times',
+  'timezone',
+  'allDay',
+  'repeat',
+  'invitees',
+  'location',
+  'notes',
+  'showAs',
+  'alert',
+];
+
+/**
+ * What the event panel lets you change: all of an event you organize; on an invitation, its time
+ * as a proposal to the organizer and your own Show as and alert; nothing on a read-only calendar.
+ */
+export function editableFields(event: EventOccurrence, isCalendarReadOnly: boolean) {
+  if (isCalendarReadOnly) return new Set<PanelField>();
+  if (event.isMine) return new Set(PANEL_FIELDS);
+  return new Set<PanelField>(
+    canRespondToEvent(event) && !event.isCancelled ? ['times', 'showAs', 'alert'] : []
+  );
+}
+
+/** A guest's change to the times is held as a proposal to the organizer. */
+export function proposesTime(event: EventOccurrence, isCalendarReadOnly: boolean): boolean {
+  return !event.isMine && editableFields(event, isCalendarReadOnly).has('times');
+}
+
+export function asksScope(event: EventOccurrence): boolean {
+  return event.isRecurring && !event.isException;
+}
+
+/**
+ * Google's CalDAV accepts a guest's TRANSP on one occurrence but ignores it on the series, so
+ * there a guest's Show as goes to the occurrence without asking.
+ */
+export function asksGuestShowAsScope(event: EventOccurrence): boolean {
+  return asksScope(event) && AccountStore.accountForId(event.accountId).provider !== 'gmail';
+}
+
+/**
+ * Edits wait in the panel's card when guests are emailed on every save, for a scope, or as a
+ * proposal; and while `change` is held, so it isn't overtaken by a save made beside it.
+ */
+export function holdsEdits(
+  event: EventOccurrence,
+  isCalendarReadOnly: boolean,
+  change: EventChange | null = null
+): boolean {
+  if (!event.isMine) return proposesTime(event, isCalendarReadOnly);
+  return !isCalendarReadOnly && (hasGuests(event) || asksScope(event) || !!change);
+}
+
+/**
+ * The times an event takes when All day is switched: whole days covering it, or 9–10 AM on its
+ * first day, in `zone` when given.
+ */
+export function allDayToggleTimes(
+  { startDate, endDate }: Pick<EventOccurrence, 'startDate' | 'endDate'>,
+  allDay: boolean,
+  zone?: string
+) {
+  if (allDay) {
+    return {
+      start: CalendarDateUtils.dayStartUnix(startDate),
+      end: CalendarDateUtils.nextDayStartUnix(endDate),
+    };
+  }
+  const start = zone
+    ? momentTz.tz(`${CalendarDateUtils.formatCalendarDate(startDate)}T09:00`, zone).unix()
+    : CalendarDateUtils.secondsIntoDayUnix(startDate, 9 * 3600);
+  return { start, end: start + DEFAULT_TIMED_EVENT_DURATION_SECONDS };
 }

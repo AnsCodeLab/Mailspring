@@ -1,17 +1,16 @@
 import React from 'react';
 import {
   localized,
-  Folder,
-  Label,
-  ChangeLabelsTask,
-  ChangeFolderTask,
   AccountStore,
-  CategoryStore,
   TaskFactory,
   MailboxPerspective,
   Actions,
 } from 'mailspring-exports';
 import SearchQuerySubscription from './search-query-subscription';
+import {
+  excludingTrashAndSpam,
+  searchesTrashOrSpam,
+} from '../../../src/services/search/trash-and-spam';
 
 class SearchMailboxPerspective extends MailboxPerspective {
   searchQuery: string;
@@ -59,7 +58,7 @@ class SearchMailboxPerspective extends MailboxPerspective {
   }
 
   isSearchingTrash() {
-    return /in: ?['"]?(trash|spam)/gi.test(this.searchQuery);
+    return searchesTrashOrSpam(this.searchQuery);
   }
 
   isEqual(other) {
@@ -69,49 +68,28 @@ class SearchMailboxPerspective extends MailboxPerspective {
   threads() {
     // If your query doesn't explicitly ask for results in trash or in spam, we exclude
     // them to increase the quality of results, and a button in the empty state (above)
-    // allows you to switch to showing trash results.
-    let finalQuery = this.searchQuery.trim();
-    if (!this.isSearchingTrash()) {
-      finalQuery = `(${finalQuery}) NOT (in:trash OR in:spam)`;
-    }
-
-    return new SearchQuerySubscription(finalQuery, this.accountIds);
+    // allows you to switch to showing trash results. MCP's search_mail does the same.
+    return new SearchQuerySubscription(excludingTrashAndSpam(this.searchQuery), this.accountIds);
   }
 
   canReceiveThreadsFromAccountIds() {
     return false;
   }
 
-  tasksForRemovingItems(threads, source?: string) {
+  // Search results span every folder, so "remove" takes the account's usual archive or
+  // trash action without scoping it to a folder: the engine moves every copy outside Sent
+  // and Drafts. On Gmail the archive destination is the All Mail folder, where the message
+  // already is, so archiving has to go through TaskFactory's label removal instead.
+  tasksForRemovingItems(threads, source = 'Dragged out of list') {
     return TaskFactory.tasksForThreadsByAccountId(threads, (accountThreads, accountId) => {
-      const account = AccountStore.accountForId(accountId);
-      if (!account) {
-        return [];
-      }
-      const dest = account.preferredRemovalDestination();
+      const dest = AccountStore.accountForId(accountId)?.preferredRemovalDestination();
       if (!dest) {
         return [];
       }
-      if (dest instanceof Folder) {
-        return new ChangeFolderTask({
-          threads: accountThreads,
-          source: 'Dragged out of list',
-          folder: dest,
-        });
+      if (dest.role === 'trash') {
+        return TaskFactory.tasksForMovingToTrash({ threads: accountThreads, source });
       }
-      if (dest instanceof Label) {
-        // Label-based archive (e.g. Gmail "All Mail" role='all', or role='archive' on some
-        // providers). Archiving via label means removing the thread from the inbox label.
-        return new ChangeLabelsTask({
-          threads: accountThreads,
-          source: 'Dragged out of list',
-          labelsToAdd: [],
-          labelsToRemove: [CategoryStore.getInboxCategory(accountId)],
-        });
-      }
-      throw new Error(
-        `Unexpected type returned from preferredRemovalDestination(): ${dest.constructor.name}`
-      );
+      return TaskFactory.tasksForArchiving({ threads: accountThreads, source });
     });
   }
 }

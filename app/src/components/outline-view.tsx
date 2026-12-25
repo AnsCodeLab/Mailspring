@@ -1,6 +1,8 @@
 import { Utils, localized } from 'mailspring-exports';
-import React, { Component, CSSProperties } from 'react';
+import React, { Component } from 'react';
 import { DropZone } from './drop-zone';
+import { DisclosureTriangle } from './disclosure-triangle';
+import { DraggableRows } from './draggable-rows';
 import { RetinaImg } from './retina-img';
 import OutlineViewItem from './outline-view-item';
 
@@ -8,6 +10,8 @@ export interface IOutlineViewItem {
   id?: string;
   title?: string;
   iconName?: string;
+  /** Drawn instead when there's no `iconName`, e.g. an SVGIcons icon. */
+  icon?: React.ReactNode;
   name?: string;
   children?: IOutlineViewItem[];
   contextMenuLabel?: string;
@@ -15,6 +19,7 @@ export interface IOutlineViewItem {
   className?: string;
   count?: number;
   counterStyle?: string;
+  status?: { icon: React.ReactNode; label: string };
   inputPlaceholder?: string;
   editing?: boolean;
   selected?: boolean;
@@ -40,6 +45,8 @@ interface OutlineViewProps {
   titleColor?: string;
   onCollapseToggled?: (props: OutlineViewProps) => void;
   onItemCreated?: (displayName) => void;
+  onReorderItem?: (item: IOutlineViewItem, startIdx: number, endIdx: number) => void;
+  children?: React.ReactNode;
 }
 
 interface OutlineViewState {
@@ -65,11 +72,14 @@ interface OutlineViewState {
  * add a new item. See {@link RetinaImg} for further reference.
  * @param {array} props.items - Array of strings or numbers to display as {@link
  * OutlineViewItem}s
+ * @param {node} props.children - Rows shown in place of `items`, for sections whose rows
+ * aren't OutlineViewItems
  * @param {boolean} props.collapsed - Whether the OutlineView is collapsed or
  * not
  * @param {string} props.titleColor - Colored bar that is displayed to highlight the title
  * @param {props.onItemCreated} props.onItemCreated
  * @param {props.onCollapseToggled} props.onCollapseToggled
+ * @param {props.onReorderItem} props.onReorderItem
  * @class OutlineView
  */
 export class OutlineView extends Component<OutlineViewProps, OutlineViewState> {
@@ -86,6 +96,13 @@ export class OutlineView extends Component<OutlineViewProps, OutlineViewState> {
    * @callback props.onCollapseToggled
    * @param {object} props - The entire props object for this OutlineView
    */
+  /*
+   * If provided, top-level items can be dragged into a new order.
+   * @callback props.onReorderItem
+   * @param {object} item - The item that was dragged
+   * @param {number} startIdx - The index the item was dragged from
+   * @param {number} endIdx - The item's index after the move
+   */
   static defaultProps = {
     title: '',
     items: [],
@@ -99,7 +116,12 @@ export class OutlineView extends Component<OutlineViewProps, OutlineViewState> {
   _expandTimeout?: ReturnType<typeof setTimeout>;
 
   shouldComponentUpdate(nextProps: OutlineViewProps, nextState: OutlineViewState) {
-    return !Utils.isEqualReact(nextProps, this.props) || !Utils.isEqualReact(nextState, this.state);
+    return (
+      !Utils.isEqualReact(nextProps, this.props) ||
+      !Utils.isEqualReact(nextState, this.state) ||
+      // isEqualReact ignores ids, the only difference when rows that look alike trade places.
+      nextProps.items.some((item, idx) => item.id !== this.props.items[idx].id)
+    );
   }
 
   componentWillUnmount() {
@@ -141,6 +163,12 @@ export class OutlineView extends Component<OutlineViewProps, OutlineViewState> {
     if (!this._clickingCreateButton) {
       this.setState({ showCreateInput: false });
     }
+  };
+
+  _onReorder = (id: string, endIdx: number) => {
+    const { items, onReorderItem } = this.props;
+    const startIdx = items.findIndex((item) => item.id === id);
+    onReorderItem(items[startIdx], startIdx, endIdx);
   };
 
   // Renderers
@@ -190,17 +218,6 @@ export class OutlineView extends Component<OutlineViewProps, OutlineViewState> {
     collapsed: boolean,
     collapsible: ((props: OutlineViewProps) => void) | undefined
   ) {
-    const collapseLabel = collapsed ? localized('Show') : localized('Hide');
-    let style: CSSProperties = {};
-    if (this.props.titleColor) {
-      style = {
-        height: '50%',
-        paddingLeft: '4px',
-        borderLeftWidth: '4px',
-        borderLeftColor: this.props.titleColor,
-        borderLeftStyle: 'solid',
-      };
-    }
     return (
       <DropZone
         className="heading"
@@ -208,10 +225,12 @@ export class OutlineView extends Component<OutlineViewProps, OutlineViewState> {
         onDragStateChange={this._onDragStateChange}
         shouldAcceptDrop={() => true}
       >
-        <span style={style} className="text" title={this.props.title}>
+        {this.props.titleColor && (
+          <div className="account-color-bar" style={{ backgroundColor: this.props.titleColor }} />
+        )}
+        <span className="text" title={this.props.title}>
           {this.props.title}
         </span>
-        {allowCreate ? this._renderCreateButton() : null}
         {collapsible ? (
           <span
             className="collapse-button"
@@ -231,16 +250,17 @@ export class OutlineView extends Component<OutlineViewProps, OutlineViewState> {
               }
             }}
           >
-            {collapseLabel}
+            <DisclosureTriangle collapsed={collapsed} visible />
           </span>
         ) : null}
+        {allowCreate ? this._renderCreateButton() : null}
       </DropZone>
     );
   }
 
   _renderItems(sectionTitle?: string) {
     const noneSelected = !this.props.items.some((item) => item.selected);
-    return this.props.items.map((item, idx) => (
+    const rows = this.props.items.map((item, idx) => (
       <OutlineViewItem
         key={item.id}
         item={item}
@@ -248,6 +268,14 @@ export class OutlineView extends Component<OutlineViewProps, OutlineViewState> {
         sectionTitle={idx === 0 ? sectionTitle : undefined}
       />
     ));
+    if (!this.props.onReorderItem) return rows;
+    return (
+      <DraggableRows onReorder={this._onReorder}>
+        {rows.map((row) => (
+          <div key={row.key}>{row}</div>
+        ))}
+      </DraggableRows>
+    );
   }
 
   _onTreeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -349,6 +377,9 @@ export class OutlineView extends Component<OutlineViewProps, OutlineViewState> {
     if (collapsed) {
       return <span />;
     }
+    if (this.props.children) {
+      return this.props.children;
+    }
 
     const showInput = allowCreate && this.state.showCreateInput;
     return (
@@ -363,10 +394,11 @@ export class OutlineView extends Component<OutlineViewProps, OutlineViewState> {
     const collapsible = this.props.onCollapseToggled;
     const collapsed = this.props.collapsed;
     const allowCreate = this.props.onItemCreated != null && !collapsed;
+    const hasHeading = !!(this.props.title || collapsible || allowCreate);
 
     return (
       <div className="outline-view nylas-outline-view">
-        {this._renderHeading(allowCreate, collapsed, collapsible)}
+        {hasHeading && this._renderHeading(allowCreate, collapsed, collapsible)}
         {this._renderOutline(allowCreate, collapsed)}
       </div>
     );

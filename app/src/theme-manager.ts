@@ -10,12 +10,59 @@ const CONFIG_THEME_KEY = 'core.theme';
 const CONFIG_USE_SYSTEM_ACCENT_KEY = 'core.appearance.useSystemAccent';
 const CONFIG_LIGHT_THEME_KEY = 'core.appearance.lightThemeName';
 const CONFIG_DARK_THEME_KEY = 'core.appearance.darkThemeName';
+const CONFIG_WINDOW_BACKGROUNDS_KEY = 'core.appearance.windowBackgrounds';
 const SYSTEM_ACCENT_SOURCE_PATH = 'system-accent:dynamic';
 export const AUTOMATIC_THEME_NAME = 'ui-automatic';
 export const LIGHT_THEME_NAME = 'ui-light';
 export const DARK_THEME_NAME = 'ui-dark';
 
-function buildSystemAccentCSS(color: string): string {
+/**
+ * True when CSS `contrast-color()` picks white text for `color`, which accepts any CSS color
+ * syntax (`oklch()`, `color-mix()`...). Used to classify themes, which only declare their
+ * colors as LESS variables. Transparent counts as light, though `contrast-color()` calls it
+ * dark: it's what a theme whose LESS failed to compile reports.
+ */
+export function isDarkColor(color: string) {
+  if (color === 'transparent' || /^rgba\(.*, 0\)$/.test(color)) return false;
+  const probe = document.createElement('div');
+  probe.style.color = `contrast-color(${color})`;
+  document.body.appendChild(probe);
+  const dark = window.getComputedStyle(probe).color === 'rgb(255, 255, 255)';
+  probe.remove();
+  return dark;
+}
+
+// WCAG 2's minimum for UI components and large text. The macOS blue, purple, pink and red
+// accents already meet it with white, and stay as the OS draws them.
+const MIN_WHITE_ON_ACCENT_CONTRAST = 3;
+
+function contrastWithWhite(rgb: number[]) {
+  const [r, g, b] = rgb.map((c) => {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05);
+}
+
+/**
+ * The system accent `color` (#rrggbb), darkened just enough for white text on it to reach
+ * 3:1. Themes draw white text and icons on the accent, and the macOS yellow, orange, green and
+ * light graphite accents are too light for it (white on yellow #ffc600 is 1.6:1).
+ */
+export function readableSystemAccent(color: string): string {
+  const match = /^#([0-9a-f]{6})$/i.exec(color);
+  if (!match) return color;
+  const rgb = [0, 2, 4].map((i) => parseInt(match[1].slice(i, i + 2), 16));
+  let shade = rgb;
+  for (let scale = 1; scale > 0; scale -= 0.01) {
+    shade = rgb.map((c) => Math.round(c * scale));
+    if (contrastWithWhite(shade) >= MIN_WHITE_ON_ACCENT_CONTRAST) break;
+  }
+  return `#${shade.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function buildSystemAccentCSS(systemColor: string): string {
+  const color = readableSystemAccent(systemColor);
   return `:root {
   --system-accent: ${color};
   --system-accent-dark: color-mix(in srgb, ${color}, black 10%);
@@ -46,11 +93,14 @@ export default class ThemeManager {
   private resourcePath: string;
   private safeMode: boolean;
 
-  private themeValueCache: { emailTextColor?: string } = {};
+  private themeValueCache: { emailTextColor?: string; isDark?: boolean } = {};
 
   private _systemAccentColor: string | null = null;
   private _systemAccentDisposable: Disposable | null = null;
   private _systemDarkMode = false;
+
+  private _themeStylesWatcher: fs.FSWatcher | null = null;
+  private _themeStylesReloadTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor({ packageManager, resourcePath, configDirPath, safeMode }) {
     this.packageManager = packageManager;
@@ -129,6 +179,8 @@ export default class ThemeManager {
         styleEl.textContent = this.cssContentsOfStylesheet((styleEl as any).sourcePath);
       }
     }
+    this.themeValueCache = {};
+    this.saveWindowBackground();
     this.emitter.emit('did-change-active-themes');
   }
 
@@ -237,6 +289,48 @@ export default class ThemeManager {
 
     this.themeValueCache = {};
     this.activeThemePackage = next;
+    this.watchActiveThemeStyles();
+  }
+
+  // Watch the active theme's stylesheets and recompile LESS when they change
+  // on disk, so edits made outside the app - a theme developer iterating on a
+  // theme, or an external tool regenerating one (e.g. syncing the OS color
+  // palette) - appear in running windows without a restart. Packaged themes
+  // live inside the app archive, which cannot change at runtime, so only
+  // themes on the real filesystem are watched.
+  private watchActiveThemeStyles() {
+    if (this._themeStylesWatcher) {
+      this._themeStylesWatcher.close();
+      this._themeStylesWatcher = null;
+    }
+    const active = this.getActiveTheme();
+    if (!active) return;
+
+    const stylesPath = active.getStylesheetsPath();
+    if (stylesPath.includes('.asar') || !fs.existsSync(stylesPath)) return;
+
+    try {
+      this._themeStylesWatcher = fs.watch(stylesPath, (_eventType, filename) => {
+        if (filename && !/\.(less|css)$/.test(filename)) return;
+        // Debounce: regenerating a theme rewrites several files in quick
+        // succession, and one recompile covers all of them.
+        if (this._themeStylesReloadTimer) clearTimeout(this._themeStylesReloadTimer);
+        this._themeStylesReloadTimer = setTimeout(() => {
+          this._themeStylesReloadTimer = null;
+          this.updateThemePackageAndRecomputeLESS();
+        }, 100);
+      });
+      // Deleting the watched directory emits EPERM on Windows; unhandled, it
+      // would surface as an uncaught exception in every window.
+      const watcher = this._themeStylesWatcher;
+      watcher.on('error', (err) => {
+        console.warn(`Stopped watching theme stylesheets at ${stylesPath}: ${err.message}`);
+        watcher.close();
+        if (this._themeStylesWatcher === watcher) this._themeStylesWatcher = null;
+      });
+    } catch (err) {
+      console.warn(`Unable to watch theme stylesheets at ${stylesPath}: ${err.message}`);
+    }
   }
 
   getImportPaths() {
@@ -285,6 +379,7 @@ export default class ThemeManager {
   loadStaticStylesheets() {
     this.requireStylesheet('../static/style/index');
     this.requireStylesheet('../static/style/email-frame');
+    this.themeValueCache = {};
   }
 
   resolveStylesheetPath(stylesheetPath) {
@@ -335,6 +430,41 @@ export default class ThemeManager {
   }
 
   // Helpers for theme values
+
+  // `@background-primary` only exists in LESS, so read it back from an element styled with it.
+  private getBackgroundColor() {
+    const probe = document.createElement('mailspring-workspace');
+    probe.style.display = 'none';
+    document.body.appendChild(probe);
+    const color = window.getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return color;
+  }
+
+  isActiveThemeDark() {
+    if (this.themeValueCache.isDark === undefined) {
+      this.themeValueCache.isDark = isDarkColor(this.getBackgroundColor());
+    }
+    return this.themeValueCache.isDark;
+  }
+
+  /**
+   * Gives this window the theme's background, and saves it for windows created later to show
+   * before they render (see browser/window-background.ts).
+   */
+  saveWindowBackground() {
+    const color = this.getBackgroundColor();
+    // Electron can't parse `oklch()` and the like, and a theme that failed to compile is
+    // transparent `rgba()`.
+    if (!color.startsWith('rgb(')) return;
+    ipcRenderer.send('call-window-method', 'setBackgroundColor', color);
+
+    const { name } = this.getActiveTheme();
+    const saved = AppEnv.config.get(CONFIG_WINDOW_BACKGROUNDS_KEY) || {};
+    if (saved[name] !== color) {
+      AppEnv.config.set(CONFIG_WINDOW_BACKGROUNDS_KEY, { ...saved, [name]: color });
+    }
+  }
 
   getEmailTextColor() {
     if (!this.themeValueCache.emailTextColor) {

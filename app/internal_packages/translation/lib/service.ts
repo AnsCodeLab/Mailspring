@@ -119,10 +119,47 @@ export const AllLanguages = {
   ms: 'Malay',
 };
 
+// Languages that are so close in writing that Chromium's language detector regularly
+// mistakes one for the other (reporting isReliable: true at 100%), and whose readers do not
+// need a translation between them. Serbian is not listed because it is often written in
+// Cyrillic, which a Croatian or Bosnian reader may reasonably want translated.
+const IndistinguishableLanguages = [['hr', 'bs']];
+
+function languagesLike(lang: string): string[] {
+  return IndistinguishableLanguages.find((group) => group.includes(lang)) || [lang];
+}
+
+export function isSameLanguage(a: string, b: string) {
+  return languagesLike(a).includes(b);
+}
+
+export function includesLanguage(langs: string[], lang: string) {
+  return langs.some((l) => isSameLanguage(l, lang));
+}
+
+export function withoutLanguage(langs: string[], lang: string) {
+  return langs.filter((l) => !isSameLanguage(l, lang));
+}
+
+/**
+ * The name to show for a detected language. If we can't tell which of several languages it
+ * is, prefer the one the user's system is set to, and otherwise name all of them.
+ */
+export function nameForDetectedLanguage(lang: string, systemLocale = window.navigator.language) {
+  const candidates = languagesLike(lang);
+  const systemLang = systemLocale.split('-')[0];
+  return candidates.includes(systemLang)
+    ? AllLanguages[systemLang]
+    : candidates.map((l) => AllLanguages[l]).join('/');
+}
+
 export const TranslationsUsedLexicon: FeatureLexicon = {
   headerText: localized('All Translations Used'),
   rechargeText: `${localized(
     'You can translate up to %1$@ emails each %2$@ with Mailspring Basic.'
+  )} ${localized('Upgrade to Pro today!')}`,
+  rechargeTextAllTime: `${localized(
+    "You've used the %1$@ free translations included with Mailspring Basic."
   )} ${localized('Upgrade to Pro today!')}`,
   iconUrl: 'mailspring://translation/assets/ic-translation-modal@2x.png',
 };

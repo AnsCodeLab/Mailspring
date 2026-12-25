@@ -4,22 +4,31 @@ import * as Utils from '../models/utils';
 import * as Actions from '../actions';
 import { Thread } from '../models/thread';
 import { Message } from '../models/message';
+import { Contact } from '../models/contact';
 import DatabaseStore from '../stores/database-store';
 import CategoryStore from '../stores/category-store';
+import { AccountStore } from '../stores/account-store';
 import MailRulesProcessor from '../../mail-rules-processor';
 import { localized } from '../../intl';
 
-import { Template } from '../../components/scenario-editor-models';
-import { ConditionMode, ConditionTemplates, ActionTemplates } from '../../mail-rules-templates';
+import {
+  ConditionMode,
+  ConditionTemplates,
+  ActionTemplates,
+  ActionTemplatesForAccount,
+  ConditionTemplatesForAccount,
+} from '../../mail-rules-templates';
+import { invalidReasonFor } from '../../components/scenario-editor-models';
 import { DatabaseChangeRecord } from 'mailspring-exports';
 
 const RulesJSONKey = 'MailRules-V2';
 const AutoSinceJSONKey = 'MailRules-Auto-Since';
 
-export interface MailRule extends Template {
+export interface MailRule {
   id: string;
   accountId: string;
   disabled?: boolean;
+  /** Why the app turned the rule off after it failed. Turning it back on clears it. */
   disabledReason?: string;
   name: string;
   conditions: [
@@ -46,7 +55,7 @@ class MailRulesStore extends MailspringStore {
   _reprocessing: {
     [accountId: string]: {
       count: number;
-      lastTimestamp: number;
+      lastTimestamp: Date | null;
       inboxCategoryId: string;
     };
   } = {};
@@ -89,12 +98,32 @@ class MailRulesStore extends MailspringStore {
     return this._rules;
   }
 
-  rulesForAccountId(accountId: string) {
-    return this._rules.filter((f) => f.accountId === accountId);
+  rulesWithErrors() {
+    return this.rules().filter((r) => !!r.disabledReason);
   }
 
-  disabledRules(accountId?: string) {
-    return this._rules.filter((f) => (!accountId || f.accountId === accountId) && f.disabled);
+  /** A rule that can't do anything doesn't run, whether or not it's turned on: one with a broken
+   * pattern, an action missing its value, or conditions too empty to ever match. */
+  isInvalid(rule: MailRule) {
+    const account = AccountStore.accountForId(rule.accountId);
+    const conditionTemplates = ConditionTemplatesForAccount(account);
+    const actionTemplates = ActionTemplatesForAccount(account);
+
+    const reasons = rule.conditions.map((c) => invalidReasonFor(c, conditionTemplates));
+    const broken = reasons.some((r) => r && !r.missing);
+    const missing = reasons.filter((r) => r?.missing).length;
+    // An empty condition never matches, which "any" survives while another one has a value.
+    const unmatchable =
+      rule.conditionMode === ConditionMode.Any ? missing === rule.conditions.length : missing > 0;
+
+    return (
+      broken || unmatchable || rule.actions.some((a) => !!invalidReasonFor(a, actionTemplates))
+    );
+  }
+
+  /** Turned on and able to do something. */
+  isActive(rule: MailRule) {
+    return !rule.disabled && !this.isInvalid(rule);
   }
 
   reprocessState() {
@@ -104,19 +133,21 @@ class MailRulesStore extends MailspringStore {
   _onDatabaseChanged = (record: DatabaseChangeRecord<Message>) => {
     if (record.type !== 'persist' || record.objectClass !== Message.name) return;
 
-    // Note: Mailsync processes incoming new emails in two phases. First it fetches the
-    // message metadata (headers, etc.) and then it fetches the body separately. We want
-    // to run mail rules when the BODY is ready. To ensure we wait for the body and
-    // that the mail rules only run once on the message (and not in subsequent updates,
-    // eg: marking as read), the sync engine attaches a custom `fullSyncComplete` flag
-    // that is only true once when both parts are ready.
-    const newIds = record.objectsRawJSON
-      .filter((json) => json.fullSyncComplete)
-      .map((json) => json.id);
+    // The sync engine sets `rulesReady` on exactly one delta per message: the first one on
+    // which the message has both its body and a copy outside Sent / Drafts / Spam / Trash.
+    // For mail the user sent to themself, that is the delta that records the Inbox copy,
+    // which can arrive well after the Sent copy. That delta always carries the body, which
+    // "Body contains" conditions read.
+    const newIds = record.objectsRawJSON.filter((json) => json.rulesReady).map((json) => json.id);
     if (newIds.length === 0) return;
 
     const newMessages = record.objects.filter(
-      (m) => newIds.includes(m.id) && !m.draft && m.date && m.date.valueOf() > this._autoSince
+      (m) =>
+        newIds.includes(m.id) &&
+        !m.draft &&
+        m.date &&
+        m.date.valueOf() > this._autoSince &&
+        !this._isSentToOthers(m)
     );
 
     if (newMessages.length > 0) {
@@ -124,39 +155,61 @@ class MailRulesStore extends MailspringStore {
     }
   };
 
+  /*
+  Mail this account sent to other people, which the engine also flags once the user files it
+  out of Sent (or another client files it elsewhere). Like Thunderbird, Outlook and Apple Mail,
+  rules apply to mail that arrives, never to the user's own sent mail. Mail from another of the
+  user's accounts is still incoming to this one.
+  */
+  _isSentToOthers(message: Message) {
+    const isThisAccount = (c: Contact) =>
+      AccountStore.accountForEmail(c.email)?.id === message.accountId;
+    return (
+      message.from.some(isThisAccount) &&
+      ![...message.to, ...message.cc, ...message.bcc].some(isThisAccount)
+    );
+  }
+
   _onDeleteMailRule = (id: string) => {
     this._rules = this._rules.filter((f) => f.id !== id);
     this._saveMailRules();
     this.trigger();
   };
 
+  /** Moves a rule to `newIdx` among its own account's rules, the only order rules run in. */
   _onReorderMailRule = (id: string, newIdx: number) => {
-    const currentIdx = this._rules.findIndex((r) => r.id === id);
-    if (currentIdx === -1) {
+    const rule = this._rules.find((r) => r.id === id);
+    if (!rule) {
       return;
     }
-    const rule = this._rules[currentIdx];
-    this._rules.splice(currentIdx, 1);
-    this._rules.splice(newIdx, 0, rule);
+    const accountRules = this._rules.filter((r) => r.accountId === rule.accountId && r !== rule);
+    accountRules.splice(newIdx, 0, rule);
+    this._rules = this._rules.map((r) =>
+      r.accountId === rule.accountId ? accountRules.shift() : r
+    );
     this._saveMailRules();
     this.trigger();
   };
 
-  _onAddMailRule = (properties: Partial<MailRule> & { accountId: string }) => {
-    const defaults = {
+  /** A rule as Add Rule starts it. */
+  defaultRule(accountId: string) {
+    return {
       id: Utils.generateTempId(),
+      accountId,
       name: localized('Untitled Rule'),
       conditionMode: ConditionMode.All,
       conditions: [ConditionTemplates[0].createDefaultInstance()],
       actions: [ActionTemplates[0].createDefaultInstance()],
       disabled: false,
-    };
+    } as MailRule;
+  }
 
+  _onAddMailRule = (properties: Partial<MailRule> & { accountId: string }) => {
     if (!properties.accountId) {
       throw new Error('AddMailRule: you must provide an account id.');
     }
 
-    this._rules.push(Object.assign(defaults, properties) as MailRule);
+    this._rules.push({ ...this.defaultRule(properties.accountId), ...properties });
     this._saveMailRules();
     this.trigger();
   };

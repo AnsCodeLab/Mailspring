@@ -4,14 +4,14 @@ import AutoloadImagesStore from '../lib/autoload-images-store';
 describe('AutoloadImagesStore.shouldBlockImagesIn', function () {
   const spamFolder = { id: 'spam-folder' };
 
-  function messageWith(folder: { id: string } | undefined) {
-    return {
+  function messageWith(folders: { [id: string]: unknown } | undefined) {
+    return Object.assign(Object.create(Message.prototype), {
       accountId: 'a1',
       id: 'm1',
-      folder,
+      folders,
       body: '<img src="https://example.com/x.png">',
       fromContact: () => ({ email: 'sender@example.com' }),
-    } as unknown as Message;
+    }) as Message;
   }
 
   beforeEach(function () {
@@ -20,18 +20,20 @@ describe('AutoloadImagesStore.shouldBlockImagesIn', function () {
     );
   });
 
-  it('does not throw for a message whose folder is not resolved yet', function () {
+  it('does not throw for a message whose folders are not resolved yet', function () {
     spyOn(CategoryStore, 'getSpamCategory').andReturn(spamFolder as never);
     expect(AutoloadImagesStore.shouldBlockImagesIn(messageWith(undefined))).toBe(false);
   });
 
-  it('does not throw when there is no spam folder and the message has no folder', function () {
+  it('does not throw when there is no spam folder and the message has no folders', function () {
     spyOn(CategoryStore, 'getSpamCategory').andReturn(undefined);
     expect(AutoloadImagesStore.shouldBlockImagesIn(messageWith(undefined))).toBe(false);
   });
 
   it('still blocks images for a message in the spam folder', function () {
     spyOn(CategoryStore, 'getSpamCategory').andReturn(spamFolder as never);
-    expect(AutoloadImagesStore.shouldBlockImagesIn(messageWith(spamFolder))).toBe(true);
+    expect(AutoloadImagesStore.shouldBlockImagesIn(messageWith({ [spamFolder.id]: {} }))).toBe(
+      true
+    );
   });
 });

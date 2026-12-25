@@ -16,6 +16,7 @@ import {
   Folder,
 } from 'mailspring-exports';
 import { RetinaImg, ButtonDropdown, Menu } from 'mailspring-component-kit';
+import { developerToolsAvailable } from '../../../src/developer-tools';
 import {
   buildSingleMessageMarkdown,
   saveMarkdownFile,
@@ -79,7 +80,10 @@ export default class MessageControls extends React.Component<MessageControlsProp
 
   _canTrashMessage() {
     const { message } = this.props;
-    if (message.draft || message.folder?.role === 'trash') return false;
+    if (message.draft) return false;
+    // A message can have copies in several folders; hide the action only once every copy is in Trash.
+    const categories = message.categories();
+    if (categories.length > 0 && categories.every((c) => c.role === 'trash')) return false;
     return !!CategoryStore.getTrashCategory(message.accountId);
   }
 
@@ -245,6 +249,7 @@ export default class MessageControls extends React.Component<MessageControlsProp
       webPreferences: {
         javascript: false,
         nodeIntegration: false,
+        devTools: developerToolsAvailable(),
       },
     });
     win.loadURL(`file://${filepath}`).catch((err: Error) => {

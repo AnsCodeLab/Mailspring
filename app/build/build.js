@@ -12,10 +12,14 @@ const fsPlus = require('fs-plus');
 const glob = require('glob');
 const _ = require('underscore');
 const TypeScript = require('typescript');
-// @electron/packager v18+ uses named exports and object-style hooks.
-const { packager, serialHooks } = require('@electron/packager');
+const { packager } = require('@electron/packager');
 
 const platform = process.platform;
+const arch = {
+  win32: 'x64',
+  darwin: process.env.OVERRIDE_TO_INTEL ? 'x64' : process.arch,
+  linux: process.arch,
+}[platform];
 const rootDir = path.resolve(__dirname, '..', '..');
 const appDir = path.resolve(rootDir, 'app');
 const buildDir = path.join(appDir, 'build');
@@ -23,6 +27,52 @@ const outputDir = path.join(appDir, 'dist');
 const tmpdir = path.resolve(os.tmpdir(), 'nylas-build');
 const packageJSON = require(path.join(appDir, 'package.json'));
 const { compilerOptions } = require(path.join(appDir, 'tsconfig.json'));
+
+/**
+ * Paths, relative to `node_modules`, of a package and everything it depends on, including the
+ * platform binary packages it lists as optional dependencies.
+ */
+function dependencyClosure(rootPackage) {
+  const found = new Set();
+  const visit = (name, fromDir) => {
+    for (let dir = fromDir; ; dir = path.dirname(dir)) {
+      const pkgDir = path.join(dir, 'node_modules', name);
+      if (fs.existsSync(path.join(pkgDir, 'package.json'))) {
+        if (found.has(pkgDir)) return;
+        found.add(pkgDir);
+        const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
+        const deps = Object.assign({}, pkg.dependencies, pkg.optionalDependencies);
+        Object.keys(deps).forEach((dep) => visit(dep, pkgDir));
+        return;
+      }
+      if (path.dirname(dir) === dir) return; // optional dependency for another platform
+    }
+  };
+  visit(rootPackage, appDir);
+  return [...found].map((pkgDir) => path.relative(path.join(appDir, 'node_modules'), pkgDir));
+}
+
+/**
+ * npm installs every node-llama-cpp binary package whose os/cpu match the build machine:
+ * on x64 Windows and Linux that includes CUDA (~550 MB with its -ext half), and the arm64
+ * packages also declare x64. Ship only the CPU build for the target arch plus Metal or Vulkan.
+ * node-llama-cpp skips a GPU type whose package is missing, so CUDA machines use Vulkan.
+ */
+function nodeLlamaCppBinariesToIgnore() {
+  const llamaPlatform = { darwin: 'mac', win32: 'win', linux: 'linux' }[platform];
+  const keep = `${llamaPlatform}-${arch}(-metal|-vulkan)?`;
+  return new RegExp(`node_modules[/]+@node-llama-cpp[/]+(?!${keep}([/]|$))`);
+}
+
+/**
+ * better-sqlite3 ships an N-API binary for every platform it supports, and loads the one
+ * matching the running platform and arch. Ship only that one.
+ */
+function betterSqlitePrebuildsToIgnore() {
+  return new RegExp(
+    `node_modules[/]+better-sqlite3[/]+prebuilds[/]+(?!${platform}-${arch}\\.node$)`
+  );
+}
 
 const sourceGlobs = [
   'internal_packages/**/*.ts',
@@ -39,15 +89,20 @@ const sourceGlobs = [
   '!internal_packages/**/node_modules/**/*.jsx',
 ];
 
+// View.jsx files are compiled at runtime by the app (src/browser/view-sessions.ts), so the
+// starters must ship as source. sourceGlobs' negated patterns are not applied by
+// runTranspilers. examples/ holds dev-only Views and is left out of the package entirely.
+const runtimeCompiledSources = /internal_packages[/\\]views[/\\](examples|starters)[/\\]/;
+
 function spawn(options) {
   return new Promise((resolve, reject) => {
     const stdout = [];
     const stderr = [];
     const proc = childSpawn(options.cmd, options.args, options.opts);
-    proc.stdout.on('data', data => stdout.push(data.toString()));
-    proc.stderr.on('data', data => stderr.push(data.toString()));
+    proc.stdout.on('data', (data) => stdout.push(data.toString()));
+    proc.stderr.on('data', (data) => stderr.push(data.toString()));
     proc.on('error', reject);
-    proc.on('close', exitCode => {
+    proc.on('close', (exitCode) => {
       const result = { stdout: stdout.join(''), stderr: stderr.join(''), code: exitCode };
       if (exitCode !== 0) {
         console.error(result.stderr);
@@ -60,12 +115,35 @@ function spawn(options) {
 
 const symlinkedPackages = [];
 
+// Set by buildFMHelper on Apple-silicon Mac builds; the helper ships in Contents/Resources and
+// is signed by osxSign like any other nested binary (with entitlements.child.plist).
+let fmHelperPath = null;
+
+/**
+ * Builds `mailspring-fm`, the helper for Apple's on-device model. Apple Intelligence runs only
+ * on Apple silicon, so Intel builds skip it and always use the downloadable model.
+ */
+async function buildFMHelper() {
+  if (process.platform !== 'darwin' || arch !== 'arm64') return;
+  const packagePath = path.resolve(appDir, 'native', 'mailspring-fm');
+  const args = ['build', '-c', 'release', '--arch', 'arm64', '--package-path', packagePath];
+  console.log('---> Building mailspring-fm');
+  await spawn({ cmd: 'swift', args, opts: { cwd: packagePath } });
+  const { stdout } = await spawn({
+    cmd: 'swift',
+    args: [...args, '--show-bin-path'],
+    opts: { cwd: packagePath },
+  });
+  fmHelperPath = path.join(stdout.trim(), 'mailspring-fm');
+  if (!fs.existsSync(fmHelperPath)) throw new Error(`mailspring-fm not found at ${fmHelperPath}`);
+}
+
 function resolveRealSymlinkPaths() {
   console.log('---> Resolving symlinks');
   const dirs = ['internal_packages', 'src', 'spec', 'node_modules'];
-  dirs.forEach(dir => {
+  dirs.forEach((dir) => {
     const absoluteDir = path.join(appDir, dir);
-    fs.readdirSync(absoluteDir).forEach(packageName => {
+    fs.readdirSync(absoluteDir).forEach((packageName) => {
       const relativePackageDir = path.join(dir, packageName);
       const absolutePackageDir = path.join(absoluteDir, packageName);
       const realPackagePath = fs.realpathSync(absolutePackageDir).replace('/private/', '/');
@@ -77,7 +155,7 @@ function resolveRealSymlinkPaths() {
   });
 }
 
-async function runCopyPlatformSpecificResources({ buildPath, platform: plat }) {
+function runCopyPlatformSpecificResources({ buildPath, platform }) {
   const winResourcesSource = path.resolve(appDir, 'build', 'resources', 'win');
   const winResourcesTarget = path.resolve(buildPath, '..');
   if (platform === 'win32') {
@@ -85,7 +163,7 @@ async function runCopyPlatformSpecificResources({ buildPath, platform: plat }) {
   }
 }
 
-async function runWriteCommitHashIntoPackage({ buildPath }) {
+function runWriteCommitHashIntoPackage({ buildPath }) {
   const commit = execSync('git rev-parse HEAD').toString();
   const jsonPath = path.resolve(buildPath, 'package.json');
   let jsonString = fs.readFileSync(jsonPath).toString();
@@ -96,7 +174,7 @@ async function runWriteCommitHashIntoPackage({ buildPath }) {
 // For Electron versions that support the setuid sandbox on Linux, the
 // chrome-sandbox helper executable must have the setuid (`+s` / `0o4000`) bit.
 // See: https://github.com/electron/electron/pull/17269#issuecomment-470671914
-async function runUpdateSandboxHelperPermissions({ buildPath }) {
+function runUpdateSandboxHelperPermissions({ buildPath }) {
   const helperPath = path.resolve(buildPath, '..', '..', 'chrome-sandbox');
   if (fs.existsSync(helperPath)) {
     console.log('---> Changing chrome-sandbox permissions');
@@ -106,7 +184,7 @@ async function runUpdateSandboxHelperPermissions({ buildPath }) {
   }
 }
 
-async function runCopySymlinkedPackages({ buildPath }) {
+function runCopySymlinkedPackages({ buildPath }) {
   console.log('---> Moving symlinked node modules / internal packages into build folder.');
   symlinkedPackages.forEach(({ realPackagePath, relativePackageDir }) => {
     const packagePath = path.join(buildPath, relativePackageDir);
@@ -121,13 +199,14 @@ function writeFileEnsureDir(filePath, contents) {
   fs.writeFileSync(filePath, contents);
 }
 
-async function runTranspilers({ buildPath }) {
+function runTranspilers({ buildPath }) {
   console.log('---> Running TypeScript Compiler');
-  sourceGlobs.forEach(pattern => {
-    glob.sync(pattern, { cwd: buildPath }).forEach(relPath => {
+  sourceGlobs.forEach((pattern) => {
+    glob.sync(pattern, { cwd: buildPath }).forEach((relPath) => {
       const tsPath = path.join(buildPath, relPath);
       const tsCode = fs.readFileSync(tsPath).toString();
       if (/(node_modules|\.js$)/.test(tsPath)) return;
+      if (runtimeCompiledSources.test(tsPath)) return;
       if (tsPath.endsWith('.d.ts')) return;
       const outPath = tsPath.replace(path.extname(tsPath), '.js');
       console.log(`  ---> Compiling ${tsPath.slice(tsPath.indexOf('/app') + 4)}`);
@@ -146,7 +225,7 @@ async function runUploadSourceMapsToSentry({ buildPath }) {
   const mapFiles = glob.sync('**/*.js.map', { cwd: buildPath });
 
   const cleanup = () => {
-    mapFiles.forEach(relPath => fs.unlinkSync(path.join(buildPath, relPath)));
+    mapFiles.forEach((relPath) => fs.unlinkSync(path.join(buildPath, relPath)));
     console.log(`---> Cleaned up ${mapFiles.length} source map files`);
   };
 
@@ -204,11 +283,7 @@ function buildPackagerOptions() {
     dir: appDir,
     appCategoryType: 'public.app-category.business',
     tmpdir,
-    arch: {
-      win32: 'x64',
-      darwin: process.env.OVERRIDE_TO_INTEL ? 'x64' : process.arch,
-      linux: process.arch,
-    }[platform],
+    arch,
     icon: {
       darwin: path.resolve(appDir, 'build', 'resources', 'mac', 'mailspring.icns'),
       win32: path.resolve(appDir, 'build', 'resources', 'win', 'mailspring-square.ico'),
@@ -224,6 +299,8 @@ function buildPackagerOptions() {
           'mailsync',
           'mailsync.exe',
           'mailsync.bin',
+          // mailsync reads its time zone data from icu-tzdata/ beside its binary.
+          '**/icu-tzdata/**',
           '*.so',
           '*.so.*',
           '*.dll',
@@ -233,10 +310,14 @@ function buildPackagerOptions() {
           // file on disk rather than a copy extracted from the asar on every change.
           '*.ico',
           '**/vendor/**',
-          'examples/**',
           '**/src/tasks/**',
           '**/src/quickpreview/**',
           '**/mcp-stdio-bridge.js',
+          // Local AI (src/browser/local-ai-service.ts) runs node-llama-cpp in a
+          // utility process. It is ESM with native binaries, so the worker, the package and
+          // everything it imports live on disk and are imported from app.asar.unpacked.
+          '**/src/browser/local-ai-worker.js',
+          ...dependencyClosure('node-llama-cpp').map((dir) => `**/node_modules/${dir}/**`),
           '**/static/all_licenses.html',
           '**/static/extensions/**',
           '**/node_modules/spellchecker/**',
@@ -249,8 +330,12 @@ function buildPackagerOptions() {
       /^\/dist.*/,
       /^\/docs.*/,
       /^\/docs_src.*/,
+      // The Swift helper's sources and build products; the binary ships as an extraResource.
+      /^\/native.*/,
       /^\/script.*/,
       /^\/spec.*/,
+      // Views used for development and sandbox testing; production ships starters/ instead.
+      /^\/internal_packages[/]+views[/]+examples/,
       // general dirs we never want
       /[/]+gh-pages$/,
       /[/]+docs$/,
@@ -275,6 +360,8 @@ function buildPackagerOptions() {
       /node_modules[/].*[/]tests?$/,
       /node_modules[/].*[/]coverage$/,
       /node_modules[/].*[/]benchmark$/,
+      nodeLlamaCppBinariesToIgnore(),
+      betterSqlitePrebuildsToIgnore(),
     ],
     out: outputDir,
     overwrite: true,
@@ -286,7 +373,11 @@ function buildPackagerOptions() {
           // Contents/embedded.provisionprofile. It must be set here at the
           // top level — it is not a per-file option.
           provisioningProfile: process.env.APPLE_PROVISIONING_PROFILE_PATH,
-          optionsForFile: filePath => {
+          // Name or SHA-1 of the signing certificate. Needed when a keychain holds several
+          // "Developer ID Application" certs: signing with one the profile doesn't list makes
+          // amfid reject the restricted entitlements and the app refuses to launch.
+          identity: process.env.APPLE_SIGNING_IDENTITY,
+          optionsForFile: (filePath) => {
             // Only the main app bundle gets the full entitlements plist,
             // which includes restricted entitlements (keychain-access-groups,
             // com.apple.developer.*) that are validated against the embedded
@@ -330,19 +421,25 @@ function buildPackagerOptions() {
     //   CFBundleDisplayName, CFBundleExecutable, CFBundleIdentifier, CFBundleName
     // See https://github.com/electron-userland/electron-packager/blob/master/mac.js#L50
     extendInfo: path.resolve(appDir, 'build', 'resources', 'mac', 'extra.plist'),
+    extraResource:
+      platform === 'darwin'
+        ? [path.resolve(appDir, 'build', 'resources', 'mac', 'new-mail.mp3'), fmHelperPath]
+            .filter(Boolean)
+        : undefined,
     appBundleId: 'com.mailspring.mailspring',
-    afterCopy: serialHooks([
+    afterCopy: [
       runCopyPlatformSpecificResources,
       runWriteCommitHashIntoPackage,
       runUpdateSandboxHelperPermissions,
       runCopySymlinkedPackages,
       runTranspilers,
       runUploadSourceMapsToSentry,
-    ]),
+    ],
   };
 }
 
 async function runPackager() {
+  await buildFMHelper();
   const opts = buildPackagerOptions();
   console.log('---> Running packager with options:');
   console.log(util.inspect(opts, true, 7, true));
@@ -368,7 +465,6 @@ async function createMacZip() {
   if (fs.existsSync(zipPath)) {
     fs.unlinkSync(zipPath);
   }
-  const arch = process.env.OVERRIDE_TO_INTEL ? 'x64' : process.arch;
   const cwd = path.join(outputDir, `Mailspring-darwin-${arch}`);
   await spawn({
     cmd: 'zip',
@@ -400,7 +496,9 @@ async function createDebInstaller() {
     const { stdout } = await spawn({ cmd: 'du', args: ['-sk', contentsDir] });
     installedSize = stdout.split(/\s+/).shift() || '200000';
   } catch (err) {
-    console.warn(`---> du failed (${err.message}), defaulting installed size to ${installedSize}KB`);
+    console.warn(
+      `---> du failed (${err.message}), defaulting installed size to ${installedSize}KB`
+    );
   }
 
   const data = {
@@ -446,9 +544,9 @@ async function createRpmInstaller() {
     linuxShareDir: '/usr/local/share/mailspring',
     linuxAssetsDir,
     contentsDir,
-    // Absolute source dir for Mailspring.desktop / mailspring.metainfo.xml, referenced from the
-    // spec's %prep section (see mailspring.spec.in) so newer rpmbuild versions that reset the
-    // build subdirectory before %install still find these files.
+    // Absolute source dir for Mailspring.desktop / mailspring.metainfo.xml, referenced by
+    // absolute path from the spec's %install section (see mailspring.spec.in): newer rpmbuild
+    // versions reset the build subdirectory before %install, so relative paths no longer resolve.
     outputDir,
   };
 
@@ -481,7 +579,7 @@ async function main() {
   // app/build/create-signed-windows-installer.js because of path issues.
 }
 
-main().catch(err => {
+main().catch((err) => {
   console.error(err);
   process.exit(1);
 });

@@ -3,6 +3,15 @@ import * as Attributes from '../attributes';
 import { Event } from '../models/event';
 import { AttributeValues } from '../models/model';
 import { localized } from '../../intl';
+import {
+  Actions,
+  DatabaseChangeRecord,
+  DatabaseStore,
+  EventRSVPTask,
+  ICSEventHelpers,
+  ICSParticipantStatus,
+} from 'mailspring-exports';
+import { matchEventSequence, revertAddedOverrides } from '../../ics-event-helpers';
 
 /**
  * Snapshot of event data for undo/redo support.
@@ -13,6 +22,23 @@ interface EventSnapshot {
   recurrenceStart: number;
   recurrenceEnd: number;
 }
+
+/** An answer to an invitation, kept so it can be made again on a copy that changed under it. */
+export interface RSVPAnswer {
+  email: string;
+  status: ICSParticipantStatus;
+  /** The invitation to one occurrence, when only that occurrence was answered. */
+  occurrenceIcs?: string;
+  /** Set on the write made again, which is not retried a second time. */
+  retried?: boolean;
+  /** The invitation email to record the answer on once the write lands, when no REPLY will. */
+  messageId?: string;
+}
+
+const FRESH_COPY_TIMEOUT_MS = 30 * 1000;
+// Event id to the ICS this window last queued for it. Undo and redo re-send a snapshot that can be
+// several revisions behind it.
+const latestQueuedIcs = new Map<string, string>();
 
 export class SyncbackEventTask extends Task {
   static attributes = {
@@ -36,6 +62,14 @@ export class SyncbackEventTask extends Task {
     taskDescription: Attributes.String({
       modelKey: 'taskDescription',
     }),
+    rsvp: Attributes.Obj({
+      modelKey: 'rsvp',
+    }),
+    /** The answer a new copy of an invitation was created with, which Yahoo resets on create
+     * and the engine then writes again (DAVWorker::writeAndResyncEvent). */
+    createdAnswer: Attributes.Obj({
+      modelKey: 'createdAnswer',
+    }),
   };
 
   event: Event;
@@ -43,20 +77,25 @@ export class SyncbackEventTask extends Task {
   undoData?: EventSnapshot;
   newData?: EventSnapshot;
   taskDescription?: string;
+  rsvp?: RSVPAnswer;
+  createdAnswer?: RSVPAnswer;
 
   static forCreating({
     event,
     calendarId,
     accountId,
+    answer,
   }: {
     event: Event;
     calendarId: string;
     accountId: string;
+    answer?: RSVPAnswer;
   }) {
     return new SyncbackEventTask({
       event,
       calendarId,
       accountId,
+      createdAnswer: answer,
       // Creating events cannot be undone via this mechanism
       // (would need DestroyEventTask)
     });
@@ -79,6 +118,7 @@ export class SyncbackEventTask extends Task {
       recurrenceStart: event.recurrenceStart,
       recurrenceEnd: event.recurrenceEnd,
     };
+    latestQueuedIcs.set(event.id, event.ics);
 
     return new SyncbackEventTask({
       event,
@@ -90,18 +130,33 @@ export class SyncbackEventTask extends Task {
     });
   }
 
+  /**
+   * Records our answer to an invitation on our copy of the event. Not undoable: an answer the
+   * organizer has been sent cannot be retracted.
+   */
+  static forAnswering({ event, answer }: { event: Event; answer: RSVPAnswer }) {
+    latestQueuedIcs.set(event.id, event.ics);
+    return new SyncbackEventTask({
+      event,
+      calendarId: event.calendarId,
+      accountId: event.accountId,
+      rsvp: answer,
+    });
+  }
+
   constructor(data: AttributeValues<typeof SyncbackEventTask.attributes> = {}) {
     super(data);
     // canBeUndone is computed from undoData presence
     this.canBeUndone = !!this.undoData;
   }
 
-  description(): string | null {
-    return this.taskDescription || null;
+  description(): string {
+    return this.taskDescription || localized('Event saved');
   }
 
   /**
-   * Creates an undo task that restores the event to its previous state.
+   * Creates an undo task that restores the event to its previous state, at no lower a SEQUENCE
+   * than the copy last queued.
    *
    * Note: This relies on Event.clone() creating a deep clone. If Event.clone()
    * were shallow, modifications to restoredEvent would leak to this.event,
@@ -114,7 +169,12 @@ export class SyncbackEventTask extends Task {
 
     // Create a new event with the original state restored (deep clone)
     const restoredEvent = this.event.clone();
-    restoredEvent.ics = this.undoData.ics;
+    const current = latestQueuedIcs.get(this.event.id);
+    restoredEvent.ics = matchEventSequence(
+      revertAddedOverrides(this.undoData.ics, current),
+      current
+    );
+    latestQueuedIcs.set(restoredEvent.id, restoredEvent.ics);
     restoredEvent.recurrenceStart = this.undoData.recurrenceStart;
     restoredEvent.recurrenceEnd = this.undoData.recurrenceEnd;
 
@@ -131,9 +191,9 @@ export class SyncbackEventTask extends Task {
   }
 
   /**
-   * Creates an identical task for redo.
-   * Uses the captured newData snapshot to ensure reliable redo even if
-   * the event object has been mutated since task creation.
+   * Creates the redo task: the captured newData snapshot, at no lower a SEQUENCE than the copy
+   * last queued. The snapshot keeps redo reliable even if the event object has been mutated since
+   * task creation.
    */
   createIdenticalTask(): this {
     if (!this.newData) {
@@ -143,7 +203,9 @@ export class SyncbackEventTask extends Task {
 
     // Create a fresh event with the new state from our snapshot
     const redoEvent = this.event.clone();
-    redoEvent.ics = this.newData.ics;
+    const current = latestQueuedIcs.get(this.event.id);
+    redoEvent.ics = matchEventSequence(revertAddedOverrides(this.newData.ics, current), current);
+    latestQueuedIcs.set(redoEvent.id, redoEvent.ics);
     redoEvent.recurrenceStart = this.newData.recurrenceStart;
     redoEvent.recurrenceEnd = this.newData.recurrenceEnd;
 
@@ -159,5 +221,90 @@ export class SyncbackEventTask extends Task {
 
   label() {
     return localized('Saving event...');
+  }
+
+  // The engine stores the written resource's rows itself (DAVWorker::storeServerCopy), exception
+  // rows included. This pass picks up whatever else the server changed on the calendar.
+  async onSuccess() {
+    if (this.rsvp?.messageId) {
+      await EventRSVPTask.recordAnswerOnMessage(this.rsvp.messageId, this.rsvp.status);
+    }
+    AppEnv.mailsyncBridge.sendSyncCalendarNow(this.accountId);
+  }
+
+  // Keys from TaskProcessor::perform{Local,Remote}SyncbackEvent and DAVWorker::writeAndResyncEvent.
+  // A refused write's rows already hold the server's copy again: the engine stores it before it
+  // reports the error (DAVWorker::storeServerCopy, MicrosoftCalendarWorker::restoreEvent).
+  async onError({ key, debuginfo }: { key: string; debuginfo: string }) {
+    if (key === 'etag-conflict' && this.rsvp && !this.rsvp.retried) {
+      if (await this._answerAgainOnCurrentCopy()) return;
+    }
+    const messages: { [key: string]: string } = {
+      // The server's copy need not be another client's: our own earlier write changes it too.
+      'etag-conflict': localized(
+        "This event changed since it was last loaded, so your change wasn't saved. Please make your change again on its latest version."
+      ),
+      'ics-incomplete': localized(
+        'This series already has modified occurrences on the server. Refresh the calendar and edit it again.'
+      ),
+      'invalid-ics': localized('The event could not be read.'),
+      'no-calendar': localized('The calendar this event belongs to is no longer available.'),
+      'not-found': localized('This event no longer exists.'),
+    };
+    AppEnv.showErrorDialog(
+      {
+        title: localized('Unable to save event'),
+        message: messages[key] || `${localized('An unknown error has occurred')}: ${key}`,
+      },
+      { detail: debuginfo }
+    );
+  }
+
+  /**
+   * An invitation update reaches our copy on the server before the engine's periodic sync shows
+   * it, so an answer given in between is refused as an etag-conflict. Our answer is the only
+   * change this write made, so it is made once more on the copy the server holds now. False
+   * when that copy did not arrive or no longer lists us.
+   */
+  async _answerAgainOnCurrentCopy(): Promise<boolean> {
+    const current = (await this._storedServerCopy()) || (await this._nextCopyOfEvent());
+    if (!current) return false;
+    const { email, status, occurrenceIcs } = this.rsvp;
+    const ics = occurrenceIcs
+      ? ICSEventHelpers.updateOccurrenceAttendeeStatus(current.ics, occurrenceIcs, email, status)
+      : ICSEventHelpers.updateAttendeeStatus(current.ics, email, status);
+    if (!ics) return false;
+    const event = current.clone();
+    event.ics = ics;
+    Actions.queueTask(
+      SyncbackEventTask.forAnswering({ event, answer: { ...this.rsvp, retried: true } })
+    );
+    return true;
+  }
+
+  // The engine stores the server's copy over our refused write before it reports the conflict
+  // (DAVWorker::writeAndResyncEvent). Null when the row still holds what this task wrote, as when
+  // that read-back failed.
+  async _storedServerCopy(): Promise<Event | null> {
+    const stored = await DatabaseStore.find<Event>(Event, this.event.id);
+    return stored && stored.ics !== this.event.ics ? stored : null;
+  }
+
+  // Asks the engine to re-read the calendar, and resolves with the event as that sync stores it.
+  _nextCopyOfEvent(): Promise<Event | null> {
+    return new Promise((resolve) => {
+      const finish = (event: Event | null) => {
+        clearTimeout(timer);
+        unlisten();
+        resolve(event);
+      };
+      const timer = setTimeout(() => finish(null), FRESH_COPY_TIMEOUT_MS);
+      const unlisten = DatabaseStore.listen((record: DatabaseChangeRecord<Event>) => {
+        if (record.type !== 'persist' || record.objectClass !== Event.name) return;
+        const stored = record.objects.find((e) => e.id === this.event.id);
+        if (stored) finish(stored);
+      });
+      AppEnv.mailsyncBridge.sendSyncCalendarNow(this.accountId);
+    });
   }
 }

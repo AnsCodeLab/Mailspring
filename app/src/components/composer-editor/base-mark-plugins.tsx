@@ -11,9 +11,9 @@ import {
   safeActiveMarks,
   removeMarksOfTypeInRange,
 } from './toolbar-component-factories';
-import { CHARACTER_MARK_TYPES } from './toolbar-utils';
 
 import BaseBlockPlugins from './base-block-plugins';
+import { LINK_TYPE } from './link-plugins';
 import { ComposerEditorPlugin, Rule } from './types';
 
 export const DEFAULT_FONT_SIZE = 2;
@@ -378,24 +378,46 @@ const rules: Rule[] = [
   },
 ];
 
-// Removes every character mark (toggle AND value types — bold, italic, …, color, face,
-// size, highlight, superscript, subscript) from the current selection.
-export function clearFormatting(editor: Editor) {
-  const { selection } = editor.value;
-  for (const type of CHARACTER_MARK_TYPES) {
-    removeMarksOfTypeInRange(editor, selection, type);
+/**
+ * Clears the formatting of the selected text but keeps its links, which have their own toolbar
+ * button. At a caret it clears every pending mark, link included, so text typed right after a
+ * link comes out plain (#603); the link's own text is unchanged.
+ *
+ * Over a range, every mark type present on any text in the range is removed (not only the marks
+ * common to the whole range), so partially formatted selections come out plain too.
+ */
+export function clearTextFormatting(editor: Editor) {
+  const { marks, selection } = editor.value;
+  if (selection.isCollapsed) {
+    marks.forEach((mark) => editor.removeMark(mark));
+  } else {
+    const types = new Set<string>();
+    editor.value.document
+      .getTextsAtRange(selection as any)
+      .forEach((text) => text.getMarks().forEach((mark) => types.add(mark.type)));
+    types.forEach((type) => {
+      if (type !== LINK_TYPE) removeMarksOfTypeInRange(editor, selection, type);
+    });
   }
-  return editor.focus();
+  editor.focus();
 }
 
-const ClearFormattingButton = BuildToggleButton({
-  type: 'clear-formatting',
-  button: {
-    isActive: () => false,
-    onToggle: (editor) => clearFormatting(editor),
-    iconClass: 'fa fa-eraser',
-  },
-});
+const ClearFormattingButton = ({ editor, className }: any) => {
+  const clearFormatting = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    clearTextFormatting(editor);
+  };
+
+  return (
+    <button
+      className={className}
+      onMouseDown={clearFormatting}
+      title={localized('Clear Formatting')}
+    >
+      <i className="fa fa-eraser" />
+    </button>
+  );
+};
 
 const BaseMarkPlugin: ComposerEditorPlugin = {
   toolbarComponents: []

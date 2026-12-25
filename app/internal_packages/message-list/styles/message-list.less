@@ -22,7 +22,7 @@ body.platform-win32 {
       &:hover {
         background: @background-secondary;
       }
-      &.btn-icon:hover {
+      &.btn-bare:hover {
         color: @text-color;
         img.content-mask {
           background: rgba(35, 31, 32, 0.8);
@@ -33,7 +33,7 @@ body.platform-win32 {
       margin: 0 0 0 1px;
       padding: 0 5px;
       .windows-btn-bg;
-      &.btn-icon:hover {
+      &.btn-bare:hover {
         color: @text-color;
         img.content-mask {
           background: rgba(35, 31, 32, 0.8);
@@ -88,6 +88,7 @@ body.platform-win32 {
   }
   .message-toolbar-arrow.up {
     order: 202;
+    margin-left: 2px;
     // <1 because of hit region padding on the button
     margin-right: @spacing-standard * 0.75;
   }
@@ -203,9 +204,9 @@ body.platform-win32 {
   }
 
   .message-subject-wrap {
-    margin: 5px auto 10px auto;
+    margin: 8px auto 13px auto;
     user-select: text;
-    line-height: @font-size-large * 1.8;
+    line-height: @font-size-large * 1.4;
     display: flex;
     align-items: center;
     padding: 0 @padding-base-horizontal;
@@ -238,7 +239,7 @@ body.platform-win32 {
   }
   .thread-injected-mail-labels {
     vertical-align: top;
-    margin-top: 3px;
+    margin-top: 0;
   }
 
   .message-list-headers {
@@ -429,6 +430,10 @@ body.platform-win32 {
         display: block;
         font-weight: @font-weight-normal;
         margin-left: 0;
+      }
+
+      .message-folder-chip + .message-folder-chip::before {
+        content: ', ';
       }
     }
 
@@ -754,7 +759,40 @@ body.platform-win32 {
 }
 
 //////////////////////////
-// sidebar-contact-card //
+// contact-panel        //
+//////////////////////////
+.contact-panel {
+  opacity: 0;
+  cursor: default;
+  font-size: 13px;
+  line-height: 18px;
+  color: @text-color;
+
+  a {
+    text-decoration: none;
+  }
+
+  &.visible {
+    transition: opacity 0.1s ease-out;
+    opacity: 1;
+  }
+
+  // The same place as the open event's.
+  .panel-back-button {
+    margin: 8px 8px 0 4px;
+
+    & + .sidebar-contact-card .personal-info {
+      padding-top: 6px;
+    }
+  }
+}
+
+.sidebar-contact-card {
+  padding: 0 14px;
+}
+
+//////////////////////////
+// sidebar-section      //
 //////////////////////////
 .sidebar-section {
   opacity: 0;
@@ -769,7 +807,10 @@ body.platform-win32 {
     transition: opacity 0.1s ease-out;
     opacity: 1;
   }
+}
 
+.sidebar-section,
+.sidebar-contact-card {
   h2 {
     font-size: 11px;
     font-weight: @font-weight-semi-bold;
@@ -796,21 +837,114 @@ body.platform-win32 {
   }
 }
 .sidebar-participant-picker {
-  padding: 10px 5px 20px 5px;
-  text-align: right;
-  select {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 8px 14px;
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 6px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    text-align: start;
+
+    &:hover,
+    &[aria-pressed='true'] {
+      background: color-mix(in srgb, currentColor 6%, transparent);
+    }
+  }
+
+  .contact-profile-photo {
+    .contact-photo(28px, 13px);
+  }
+
+  .participant {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .name,
+  .email {
     max-width: 100%;
-    width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .name {
+    line-height: 17px;
+  }
+
+  .email {
+    font-size: 12px;
+    line-height: 16px;
+    color: @text-color-very-subtle;
   }
 }
 
 .column-MessageListSidebar {
   background-color: @background-secondary;
-  overflow: auto;
   border-left: 1px solid @border-color-divider;
   color: @text-color-subtle;
+  // The border above is the line between the columns.
   .flexbox-handle-horizontal div {
-    border-right: 0;
-    width: 1px;
+    box-shadow: none;
+  }
+}
+
+//////////////////////////
+// sidebar-panels       //
+//////////////////////////
+// Switcher between the Participants panel and any `MessageListSidebar:Panel` providers, and the
+// chosen panel filling the rest of the column.
+.sidebar-panels {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+
+  .sidebar-panel-switcher {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    height: 26px;
+    margin: 8px 5px 4px;
+    padding: 0 8px 0 9px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: @text-color;
+    font-size: @font-size-small;
+    font-weight: @font-weight-semi-bold;
+
+    &:hover {
+      background: color-mix(in srgb, currentColor 6%, transparent);
+    }
+
+    svg {
+      flex-shrink: 0;
+    }
+
+    .panel-title {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .sidebar-panel {
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    background: @side-panel-bg;
   }
 }

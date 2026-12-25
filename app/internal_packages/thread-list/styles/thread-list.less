@@ -213,9 +213,9 @@
   }
 
   .unread:not(.focused):not(.selected) {
-    background-color: @background-primary;
+    background-color: @list-unread-bg;
     &:hover {
-      background: darken(@background-primary, 2%);
+      background: darken(@list-unread-bg, 2%);
     }
     .snippet {
       color: @text-color-subtle;
@@ -556,7 +556,34 @@ body.is-blurred {
   height: 100%;
   width: 100%;
   border-top: 1px solid @border-color-divider;
-  .sheet-toolbar { 
+  .sheet-toolbar {
     -webkit-app-region: none;
+    // Outranks the window toolbar's borders, which platforms restyle and some themes remove.
+    .sheet-container & {
+      border-bottom: 1px solid @border-color-divider;
+    }
+  }
+}
+
+.unread-view-options-button {
+  // Right after the search bar, which sits at order -100.
+  order: -99;
+  svg {
+    vertical-align: middle;
+  }
+}
+
+.fixed-popover .unread-view-options-popover {
+  width: 260px;
+  padding: 8px 10px;
+  label {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    line-height: 1.4;
+  }
+  input[type='checkbox'] {
+    margin-top: 2px;
+    flex-shrink: 0;
   }
 }

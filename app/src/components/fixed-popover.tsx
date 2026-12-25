@@ -60,6 +60,8 @@ class FixedPopover extends Component<FixedPopoverProps, FixedPopoverState> {
   mounted = false;
   updateCount = 0;
   fallback: Direction;
+  placing = true;
+  resizeObserver: ResizeObserver;
 
   constructor(props: FixedPopoverProps) {
     super(props);
@@ -75,6 +77,8 @@ class FixedPopover extends Component<FixedPopoverProps, FixedPopoverState> {
     this.mounted = true;
     findDOMNode(this.refs.popoverContainer).addEventListener('animationend', this.onAnimationEnd);
     window.addEventListener('resize', this.onWindowResize);
+    this.resizeObserver = new ResizeObserver(this.onPopoverResized);
+    this.resizeObserver.observe(findDOMNode(this.refs.popover) as Element);
     _.defer(this.onPopoverRendered);
   }
 
@@ -99,6 +103,7 @@ class FixedPopover extends Component<FixedPopoverProps, FixedPopoverState> {
       this.onAnimationEnd
     );
     window.removeEventListener('resize', this.onWindowResize);
+    this.resizeObserver.disconnect();
   }
 
   onAnimationEnd = () => {
@@ -108,6 +113,18 @@ class FixedPopover extends Component<FixedPopoverProps, FixedPopoverState> {
   onWindowResize() {
     Actions.closePopover();
   }
+
+  // Content that grows once placed runs past the window, so placement starts over from the
+  // requested direction, as opening at the new size would.
+  onPopoverResized = () => {
+    if (!this.mounted || this.placing) {
+      return;
+    }
+    this.placing = true;
+    this.updateCount = 0;
+    this.fallback = this.props.fallbackDirection;
+    this.setState({ direction: this.props.direction, offset: {} }, this.onPopoverRendered);
+  };
 
   onPopoverRendered = () => {
     if (!this.mounted) {
@@ -128,6 +145,7 @@ class FixedPopover extends Component<FixedPopoverProps, FixedPopoverState> {
         // where it overflows. The direction that produced currentRect is kept, because the
         // correction is measured against it - so a popover given a fallbackDirection settles
         // in the direction that was tried last rather than the one originally asked for.
+        this.placing = false;
         this.setState({
           offset: this.computeClampedOffset({
             currentRect,
@@ -144,6 +162,7 @@ class FixedPopover extends Component<FixedPopoverProps, FixedPopoverState> {
       this.updateCount++;
       this.setState(newState);
     } else {
+      this.placing = false;
       this.setState({ visible: true });
     }
   };
@@ -195,10 +214,9 @@ class FixedPopover extends Component<FixedPopoverProps, FixedPopoverState> {
   The extra translate that brings an off-screen popover back inside the window.
 
   Reached when flipping the direction and nudging across it have both failed, which happens
-  when the popover is simply taller or wider than the room beside its anchor - a full event
-  editor next to an event low in a short window, say. The popover is moved off its anchor to
-  stay reachable, so the pointer no longer touches it; an unreachable footer is the worse of
-  the two.
+  when the popover is simply taller or wider than the room beside its anchor. The popover is
+  moved off its anchor to stay reachable, so the pointer no longer touches it; an unreachable
+  footer is the worse of the two.
 
   `offset` must be the one currentRect already reflects, since the correction is added to it
   rather than replacing it. Pulling an edge in can push the opposite edge out when the

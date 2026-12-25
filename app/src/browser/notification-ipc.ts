@@ -2,6 +2,7 @@ import { Notification, IpcMain, IpcMainInvokeEvent, nativeImage } from 'electron
 import path from 'path';
 import { UrlWithParsedQuery } from 'url';
 import { ICON_PATHS } from '../utils/xdg-paths';
+import { handleFromMailspringWindows } from './trusted-ipc';
 
 interface NotificationOptions {
   id: string;
@@ -15,10 +16,19 @@ interface NotificationOptions {
   hasReply?: boolean;
   replyPlaceholder?: string;
   actions?: Array<{ type: 'button'; text: string }>;
+  playSound?: boolean;
+  /** The system's own notification sound, where `playSound` is the new-mail one. */
+  playDefaultSound?: boolean;
   urgency?: 'low' | 'normal' | 'critical';
   timeoutType?: 'default' | 'never';
   toastXml?: string;
 }
+
+// Copied into Contents/Resources by build.js, where UNNotificationSound looks it up by name.
+// Must be an MP3: NotificationCenter ignores .caf files in an app bundle (IMA4 and PCM alike)
+// and plays the default tone instead. https://developer.apple.com/forums/thread/716650
+// (FB11642483), reproduced on macOS 27.
+const MAC_NEW_MAIL_SOUND = 'new-mail.mp3';
 
 const handledWindowsToastXMLProtocolActionsForIds: string[] = [];
 
@@ -102,7 +112,7 @@ const displayNotification = (
     title: options.title,
     body: options.subtitle || options.body,
     icon: validatedIconPath ? nativeImage.createFromPath(validatedIconPath) : undefined,
-    silent: true, // App handles sounds separately via SoundRegistry
+    silent: !options.playDefaultSound, // Mail sounds play via SoundRegistry, or `sound` on macOS
   };
 
   // macOS-specific options
@@ -117,6 +127,10 @@ const displayNotification = (
     }
     if (options.actions && options.actions.length > 0) {
       notifOptions.actions = options.actions;
+    }
+    if (options.playSound) {
+      notifOptions.silent = false;
+      notifOptions.sound = MAC_NEW_MAIL_SOUND;
     }
   }
 
@@ -226,8 +240,8 @@ const closeNotification = (event: IpcMainInvokeEvent, id: string): void => {
  * Called from application.ts during startup.
  */
 export function registerNotificationIPCHandlers(ipcMain: IpcMain) {
-  ipcMain.handle('notification:display', displayNotification);
-  ipcMain.handle('notification:close', closeNotification);
+  handleFromMailspringWindows(ipcMain, 'notification:display', displayNotification);
+  handleFromMailspringWindows(ipcMain, 'notification:close', closeNotification);
 }
 
 export function handleWindowsToastXMLProtocolAction(parts: UrlWithParsedQuery) {

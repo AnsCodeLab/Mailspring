@@ -1,4 +1,5 @@
 import { localized } from './intl';
+import DateUtils from './date-utils';
 
 export default {
   core: {
@@ -9,7 +10,7 @@ export default {
         properties: {
           language: {
             type: 'string',
-            title: 'Interface Langauge',
+            title: 'Interface Language',
             default: '',
           },
         },
@@ -24,6 +25,16 @@ export default {
           },
         },
       },
+      updates: {
+        type: 'object',
+        properties: {
+          checkAutomatically: {
+            type: 'boolean',
+            default: true,
+            title: localized('Automatically check for updates'),
+          },
+        },
+      },
       appearance: {
         type: 'object',
         properties: {
@@ -31,6 +42,11 @@ export default {
             type: 'boolean',
             default: true,
             title: localized('Use system accent color'),
+          },
+          adaptEmailsInDarkThemes: {
+            type: 'boolean',
+            default: false,
+            title: localized('Adapt light emails in dark themes'),
           },
         },
       },
@@ -49,7 +65,7 @@ export default {
             note:
               process.platform === 'linux'
                 ? localized(
-                    'On Linux you need to restart Mailspring for the tray icon to disappear.'
+                    'Needs libappindicator or libayatana-appindicator. Turning it off takes effect after a restart.'
                   )
                 : undefined,
           },
@@ -75,7 +91,7 @@ export default {
           },
           use24HourClock: {
             type: 'boolean',
-            default: false,
+            default: DateUtils.localeUses24HourClock(),
             title: localized('Use 24-hour clock'),
           },
           menubarStyle: {
@@ -109,6 +125,10 @@ export default {
         type: 'string',
         default: 'Gmail',
       },
+      keymapSingleKeys: {
+        type: 'boolean',
+        default: true,
+      },
       attachments: {
         type: 'object',
         properties: {
@@ -138,6 +158,13 @@ export default {
               localized('Manually'),
             ],
             title: localized('When reading messages, mark as read'),
+          },
+          unreadViewReleaseReadOnNext: {
+            type: 'boolean',
+            default: false,
+            title: localized(
+              'Remove read threads from the Unread view when you open another thread'
+            ),
           },
           autoloadImages: {
             type: 'boolean',
@@ -351,6 +378,11 @@ export default {
             type: 'boolean',
             default: true,
             title: localized('Show notifications for new unread messages'),
+          },
+          enabledForCalendarAlerts: {
+            type: 'boolean',
+            default: true,
+            title: localized('Show notifications for calendar alerts'),
           },
           enabledForRepeatedTrackingEvents: {
             type: 'boolean',

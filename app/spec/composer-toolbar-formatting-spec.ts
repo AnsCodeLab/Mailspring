@@ -20,7 +20,7 @@ import {
 } from '../src/components/composer-editor/base-block-plugins';
 import {
   isMeaningfulBackgroundColor,
-  clearFormatting,
+  clearTextFormatting,
 } from '../src/components/composer-editor/base-mark-plugins';
 import { insertHorizontalRule } from '../src/components/composer-editor/hr-plugins';
 import { performUndo, performRedo } from '../src/components/composer-editor/history-plugins';
@@ -390,14 +390,14 @@ describe('BLOCK_CONFIG.div.render', () => {
   });
 });
 
-// --- clearFormatting: removes every character mark in range ---
+// --- clearTextFormatting: at a caret, removes every pending mark ---
 
-describe('clearFormatting', () => {
-  it('removes only the character marks that are actually present', () => {
+describe('clearTextFormatting', () => {
+  it('removes only the marks that are actually active at a caret', () => {
     const active = [fakeMark('bold'), fakeMark('highlight', '#ff0')];
     const removed: string[] = [];
     const editor = {
-      value: { selection: { isCollapsed: true }, activeMarks: { toArray: () => active } },
+      value: { selection: { isCollapsed: true }, marks: active },
       removeMark(m: any) {
         removed.push(m.type);
       },
@@ -405,10 +405,8 @@ describe('clearFormatting', () => {
         return this;
       },
     } as any;
-    clearFormatting(editor);
-    expect(removed).toContain('bold');
-    expect(removed).toContain('highlight');
-    expect(removed).not.toContain('italic');
+    clearTextFormatting(editor);
+    expect(removed).toEqual(['bold', 'highlight']);
   });
 });
 

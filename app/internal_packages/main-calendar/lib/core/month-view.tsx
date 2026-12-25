@@ -1,115 +1,134 @@
 import React from 'react';
 import moment, { Moment } from 'moment-timezone';
-import { InjectedComponentSet } from 'mailspring-component-kit';
-import { CalendarDateUtils } from 'mailspring-exports';
+import { InjectedComponentSet, SnapScroller, SnapScrollTarget } from 'mailspring-component-kit';
+import { CalendarDate, CalendarDateUtils } from 'mailspring-exports';
 import { MailspringCalendarViewProps } from './mailspring-calendar';
 import { CalendarEventContainer } from './calendar-event-container';
 import { CalendarView } from './calendar-constants';
-import { HeaderControls } from './header-controls';
-import { EventOccurrence, eventCoversDate } from './calendar-data-source';
-import { Disposable } from 'rx-core';
-import { MonthViewDayCell } from './month-view-day-cell';
-import { getEventsWithDragPreview } from './calendar-drag-utils';
+import CalendarHeaderStore from './calendar-header-store';
+import { EventOccurrence, EventRangeSubscription } from './calendar-data-source';
+import { MonthViewWeek } from './month-view-week';
+import {
+  WeekBarsLayout,
+  firstVisibleBarIds,
+  lanesThatFit,
+  layoutWeekBars,
+} from './month-view-helpers';
+import { getEventsWithDragPreview, withNewEventPreview } from './calendar-drag-utils';
+import { withUnsentChange } from './unsent-change';
+import { DayPlacement, momentOf } from './calendar-helpers';
+import { WeekdayHeader } from './weekday-header';
 
 const DAYS_IN_WEEK = 7;
-const MAX_VISIBLE_EVENTS = 5;
+const VISIBLE_WEEKS = 6;
+
+function monthStartDate(m: Moment): CalendarDate {
+  return CalendarDateUtils.calendarDateFromParts(m.year(), m.month() + 1, 1);
+}
 
 interface MonthViewState {
   events: EventOccurrence[];
+  shownMonth: CalendarDate;
+  scrollTarget: SnapScrollTarget;
+  prevFocusedMoment: Moment;
+  adjustedFocus: Moment | null;
 }
 
 export class MonthView extends React.Component<MailspringCalendarViewProps, MonthViewState> {
   static displayName = 'MonthView';
 
-  _mounted = false;
-  _sub?: Disposable;
-
-  constructor(props: MailspringCalendarViewProps) {
-    super(props);
-    this.state = {
-      events: [],
+  static getDerivedStateFromProps(
+    props: MailspringCalendarViewProps,
+    state: MonthViewState
+  ): Partial<MonthViewState> | null {
+    const { focusedMoment } = props;
+    if (focusedMoment === state.prevFocusedMoment) return null;
+    if (focusedMoment === state.adjustedFocus) return { prevFocusedMoment: focusedMoment };
+    return {
+      prevFocusedMoment: focusedMoment,
+      scrollTarget: { date: monthStartDate(focusedMoment), animate: !props.focusedEvent },
     };
   }
 
-  componentDidMount() {
-    this._mounted = true;
-    this.updateSubscription();
+  _topWeek: CalendarDate;
+  _sub: EventRangeSubscription;
+  /** The weeks on screen as last drawn, which hold the "+N more" a bar may be hidden in. */
+  _visibleLayouts: WeekBarsLayout[] = [];
+
+  constructor(props: MailspringCalendarViewProps) {
+    super(props);
+    const month = monthStartDate(props.focusedMoment);
+    this._topWeek = CalendarDateUtils.calendarDateFromUnix(
+      moment(props.focusedMoment).startOf('month').startOf('week').unix()
+    );
+    this.state = {
+      events: [],
+      shownMonth: month,
+      scrollTarget: { date: month, animate: false },
+      prevFocusedMoment: props.focusedMoment,
+      adjustedFocus: null,
+    };
+    this._sub = new EventRangeSubscription(
+      props.dataSource,
+      VISIBLE_WEEKS * DAYS_IN_WEEK,
+      (events) => this.setState({ events })
+    );
   }
 
-  componentDidUpdate(prevProps: MailspringCalendarViewProps) {
-    if (
-      prevProps.focusedMoment !== this.props.focusedMoment ||
-      prevProps.disabledCalendars !== this.props.disabledCalendars
-    ) {
-      this.updateSubscription();
-    }
+  componentDidMount() {
+    this._subscribe();
+    this._publishNavigation();
+  }
+
+  componentDidUpdate() {
+    this._subscribe();
+    this._publishNavigation();
   }
 
   componentWillUnmount() {
-    this._mounted = false;
-    this._sub && this._sub.dispose();
+    this._sub.dispose();
+    CalendarHeaderStore.setViewNavigation(null);
   }
 
-  updateSubscription() {
-    const { monthStart, monthEnd } = this._calculateMonthRange();
-
-    this._sub && this._sub.dispose();
-    this._sub = this.props.dataSource
-      .buildObservable({
-        disabledCalendars: this.props.disabledCalendars,
-        startUnix: monthStart.unix(),
-        endUnix: monthEnd.unix(),
-      })
-      .subscribe((state) => {
-        if (this._mounted) {
-          this.setState(state);
-        }
-      });
+  _publishNavigation() {
+    CalendarHeaderStore.setViewNavigation({
+      arrows: 'vertical',
+      prevAction: this._onClickPrevMonth,
+      nextAction: this._onClickNextMonth,
+      todayAction: this._onClickToday,
+    });
   }
 
-  _calculateMonthRange() {
-    const { focusedMoment } = this.props;
-
-    // Get the first day of the month
-    const monthStart = moment(focusedMoment).startOf('month').startOf('week');
-    // Get the last day of the month view (may include days from next month)
-    const monthEnd = moment(focusedMoment).endOf('month').endOf('week');
-
-    return { monthStart, monthEnd };
+  _title() {
+    return momentOf(this.state.shownMonth).format('MMMM YYYY');
   }
 
-  _getWeeksInMonth(): Moment[][] {
-    const { monthStart, monthEnd } = this._calculateMonthRange();
-    const weeks: Moment[][] = [];
-    const current = moment(monthStart);
+  _subscribe() {
+    this._sub.cover(
+      SnapScroller.drawnFrom(this._topWeek, VISIBLE_WEEKS, 'week'),
+      this.props.disabledCalendars
+    );
+  }
 
-    while (current.isSameOrBefore(monthEnd)) {
-      const week: Moment[] = [];
-      for (let i = 0; i < DAYS_IN_WEEK; i++) {
-        week.push(moment(current));
-        current.add(1, 'day');
-      }
-      weeks.push(week);
+  _onTopWeekChange = (topWeek: CalendarDate) => {
+    this._topWeek = topWeek;
+    const shownMonth = CalendarDateUtils.monthShownFrom(topWeek, VISIBLE_WEEKS);
+    if (shownMonth !== this.state.shownMonth) {
+      this.setState({ shownMonth });
     }
+    this._subscribe();
+  };
 
-    return weeks;
-  }
-
-  _getEventsForDay(day: Moment): EventOccurrence[] {
-    const date = CalendarDateUtils.calendarDateFromUnix(day.unix());
-    const events = getEventsWithDragPreview(this.state.events, this.props.dragState);
-
-    return events.filter((event) => eventCoversDate(event, date));
-  }
-
-  _isToday(day: Moment): boolean {
-    const now = moment();
-    return day.isSame(now, 'day');
-  }
-
-  _isCurrentMonth(day: Moment): boolean {
-    return day.month() === this.props.focusedMoment.month();
-  }
+  _adjustFocus = (shownMonth: CalendarDate) => {
+    const { focusedMoment } = this.props;
+    const months = momentOf(shownMonth).diff(moment(focusedMoment).startOf('month'), 'months');
+    if (months === 0) {
+      return;
+    }
+    const adjustedFocus = moment(focusedMoment).add(months, 'months');
+    this.setState({ adjustedFocus });
+    this.props.onChangeFocusedMoment(adjustedFocus);
+  };
 
   _onClickToday = () => {
     this.props.onChangeFocusedMoment(moment());
@@ -125,6 +144,23 @@ export class MonthView extends React.Component<MailspringCalendarViewProps, Mont
     this.props.onChangeFocusedMoment(newMoment);
   };
 
+  /** The bars on screen, for the arrow keys: day by day through the weeks, down by lane. */
+  dayPlacements(): DayPlacement[] {
+    return this._visibleLayouts.flatMap(({ bars }, week) =>
+      bars
+        .filter(({ event }) => !event.isDragPreview)
+        .flatMap(({ event, firstColumn, lastColumn, lane }) =>
+          Array.from({ length: lastColumn - firstColumn + 1 }, (_, i) => ({
+            occurrence: event,
+            dayIndex: week * DAYS_IN_WEEK + firstColumn + i,
+            top: lane,
+            bottom: lane,
+            order: 1,
+          }))
+        )
+    );
+  }
+
   _onDayClick = (day: Moment) => {
     // Navigate to week view centered on this day
     this.props.onChangeFocusedMoment(day);
@@ -132,86 +168,112 @@ export class MonthView extends React.Component<MailspringCalendarViewProps, Mont
   };
 
   _renderWeekdayHeaders() {
-    const weekdays = moment.weekdaysShort();
+    const now = moment();
+    const todayInView = now.isSame(momentOf(this.state.shownMonth), 'month');
+    const weekStart = CalendarDateUtils.weekStartOf(
+      this.state.shownMonth,
+      moment.localeData().firstDayOfWeek()
+    );
     return (
       <div className="month-view-weekday-headers">
-        {weekdays.map((day, idx) => (
-          <div key={idx} className="month-view-weekday-header">
-            {day}
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  _renderWeek(week: Moment[], weekIdx: number) {
-    return (
-      <div className="month-view-week" key={weekIdx}>
-        {week.map((day, dayIdx) => {
-          const events = this._getEventsForDay(day);
+        {Array.from({ length: DAYS_IN_WEEK }, (_, i) => {
+          const day = momentOf(CalendarDateUtils.addCalendarDays(weekStart, i));
           return (
-            <MonthViewDayCell
-              key={dayIdx}
-              day={day}
-              events={events}
-              isToday={this._isToday(day)}
-              isCurrentMonth={this._isCurrentMonth(day)}
-              maxVisibleEvents={MAX_VISIBLE_EVENTS}
-              focusedEvent={this.props.focusedEvent}
-              selectedEvents={this.props.selectedEvents}
-              onEventClick={this.props.onEventClick}
-              onEventDoubleClick={this.props.onEventDoubleClick}
-              onEventFocused={this.props.onEventFocused}
-              onDayClick={this._onDayClick}
-              dragState={this.props.dragState}
-              onEventDragStart={this.props.onEventDragStart}
-              readOnlyCalendarIds={this.props.readOnlyCalendarIds}
-            />
+            <WeekdayHeader key={i} day={day} isToday={todayInView && day.day() === now.day()} />
           );
         })}
       </div>
     );
   }
 
-  render() {
-    const weeks = this._getWeeksInMonth();
-    const headerText = this.props.focusedMoment.format('MMMM YYYY');
-
+  _renderWeek(
+    week: Moment[],
+    layout: WeekBarsLayout,
+    firstBarIds: Set<string>,
+    currentMonth: number,
+    maxLanes: number
+  ) {
     return (
-      <div className="calendar-view month-view">
+      <MonthViewWeek
+        key={week[0].valueOf()}
+        days={week}
+        layout={layout}
+        firstBarIds={firstBarIds}
+        currentMonth={currentMonth}
+        maxVisibleEvents={maxLanes}
+        focusedEvent={this.props.focusedEvent}
+        selectedEvents={this.props.selectedEvents}
+        onEventClick={this.props.onEventClick}
+        onEventDoubleClick={this.props.onEventDoubleClick}
+        onEventContextMenu={this.props.onEventContextMenu}
+        onEventFocused={this.props.onEventFocused}
+        onDayClick={this._onDayClick}
+        dragState={this.props.dragState}
+        onEventDragStart={this.props.onEventDragStart}
+        readOnlyCalendarIds={this.props.readOnlyCalendarIds}
+      />
+    );
+  }
+
+  _renderWeeks = (weekStarts: CalendarDate[], topWeek: CalendarDate, weekHeight: number) => {
+    const events = withNewEventPreview(
+      getEventsWithDragPreview(
+        withUnsentChange(this.state.events, this.props.unsentChange),
+        this.props.dragState
+      ),
+      this.props.newEventPreview
+    );
+    const weeks = weekStarts.map((start) =>
+      Array.from({ length: DAYS_IN_WEEK }, (_, i) => CalendarDateUtils.addCalendarDays(start, i))
+    );
+    const maxLanes = lanesThatFit(weekHeight);
+    const layouts = weeks.map((days) => layoutWeekBars(events, days, maxLanes));
+    const visibleFrom =
+      CalendarDateUtils.calendarDaysBetween(weekStarts[0], topWeek) / DAYS_IN_WEEK;
+    this._visibleLayouts = layouts.slice(visibleFrom, visibleFrom + VISIBLE_WEEKS);
+    const visibleBarIds = firstVisibleBarIds(this._visibleLayouts);
+    const currentMonth = momentOf(this.state.shownMonth).month();
+    return weeks.map((days, idx) =>
+      this._renderWeek(
+        days.map(momentOf),
+        layouts[idx],
+        visibleBarIds[idx - visibleFrom] || new Set<string>(),
+        currentMonth,
+        maxLanes
+      )
+    );
+  };
+
+  render() {
+    return (
+      <div className="calendar-view month-view" tabIndex={-1}>
         <CalendarEventContainer
           onCalendarMouseUp={this.props.onCalendarMouseUp}
           onCalendarMouseDown={this.props.onCalendarMouseDown}
           onCalendarMouseMove={this.props.onCalendarMouseMove}
           onCalendarClick={this.props.onCalendarClick}
           onCalendarDoubleClick={this.props.onCalendarDoubleClick}
+          onCalendarContextMenu={this.props.onCalendarContextMenu}
         >
           <div className="top-banner">
             <InjectedComponentSet matching={{ role: 'Calendar:Week:Banner' }} direction="row" />
           </div>
 
-          <HeaderControls
-            title={headerText}
-            nextAction={this._onClickNextMonth}
-            prevAction={this._onClickPrevMonth}
-            onChangeView={this.props.onChangeView}
-            disabledViewButton={CalendarView.MONTH}
-          >
-            <button
-              key="today"
-              className="btn"
-              onClick={this._onClickToday}
-              style={{ position: 'absolute', left: 10 }}
-            >
-              Today
-            </button>
-          </HeaderControls>
-
+          <div className="calendar-title">{this._title()}</div>
           <div className="month-view-grid-container">
             {this._renderWeekdayHeaders()}
-            <div className="month-view-grid">
-              {weeks.map((week, idx) => this._renderWeek(week, idx))}
-            </div>
+            <SnapScroller
+              className="month-view-grid"
+              axis="vertical"
+              unit="week"
+              visibleUnits={VISIBLE_WEEKS}
+              scrollTarget={this.state.scrollTarget}
+              renderUnits={this._renderWeeks}
+              onFirstVisibleChange={this._onTopWeekChange}
+              onScrollEnd={(topWeek) =>
+                this._adjustFocus(CalendarDateUtils.monthShownFrom(topWeek, VISIBLE_WEEKS))
+              }
+            />
           </div>
         </CalendarEventContainer>
       </div>

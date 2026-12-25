@@ -1,6 +1,7 @@
 import { ipcRenderer } from 'electron';
 import _ from 'underscore';
 import MailspringStore from 'mailspring-store';
+import { AccountStore } from './account-store';
 import WorkspaceStore from './workspace-store';
 import FocusedPerspectiveStore from './focused-perspective-store';
 import * as Actions from '../actions';
@@ -28,7 +29,8 @@ export class PreferencesUIStoreTab {
 
 class _PreferencesUIStore extends MailspringStore {
   _tabs: PreferencesUIStoreTab[] = [];
-  _selection = {
+  _tabWarnings: { [tabId: string]: string } = {};
+  _selection: { tabId: string; accountId: string; itemId?: string } = {
     tabId: null,
     accountId: null,
   };
@@ -57,11 +59,16 @@ class _PreferencesUIStore extends MailspringStore {
       ipcRenderer.on('open-preferences', this.openPreferences);
 
       this.listenTo(Actions.switchPreferencesTab, this.switchPreferencesTab);
+      this.listenTo(WorkspaceStore, this._onWorkspaceChanged);
     }
 
     AppEnv.commands.add(document.body, 'core:show-keybindings', () => {
       Actions.openPreferences();
       Actions.switchPreferencesTab('Shortcuts');
+    });
+    AppEnv.commands.add(document.body, 'window:launch-theme-picker', () => {
+      Actions.openPreferences();
+      Actions.switchPreferencesTab('Appearance');
     });
   }
 
@@ -73,19 +80,49 @@ class _PreferencesUIStore extends MailspringStore {
     return this._selection;
   }
 
+  tabWarnings() {
+    return this._tabWarnings;
+  }
+
+  setTabWarning = (tabId: string, warning: string | null) => {
+    if ((this._tabWarnings[tabId] || null) === warning) return;
+    const { [tabId]: _previous, ...others } = this._tabWarnings;
+    this._tabWarnings = warning ? { ...others, [tabId]: warning } : others;
+    this.trigger();
+  };
+
   openPreferences = () => {
     ipcRenderer.send('command', 'application:show-main-window');
-    if (WorkspaceStore.topSheet() !== WorkspaceStore.Sheet.Preferences) {
-      Actions.pushSheet(WorkspaceStore.Sheet.Preferences);
+    if (WorkspaceStore.rootSheet() !== WorkspaceStore.Sheet.Preferences) {
+      Actions.selectRootSheet(WorkspaceStore.Sheet.Preferences);
     }
   };
 
-  switchPreferencesTab = (tabId: string, options: { accountId?: string } = {}) => {
-    this._selection.tabId = tabId;
-    if (options.accountId) {
-      this._selection.accountId = options.accountId;
-    }
+  manageAccounts = () => {
+    const { accountIds } = FocusedPerspectiveStore.current();
+    const accountId = accountIds.length === 1 ? accountIds[0] : AccountStore.accounts()[0].id;
+    Actions.switchPreferencesTab('Account', { accountId });
+    Actions.openPreferences();
+  };
+
+  /** `itemId` opens the tab on one of its items, such as a mail rule. Unlike the account, it's
+   * forgotten at the next switch or on leaving Preferences. */
+  switchPreferencesTab = (tabId: string, options: { accountId?: string; itemId?: string } = {}) => {
+    // A new object, so a listener can compare it with the last one.
+    this._selection = {
+      tabId,
+      accountId: options.accountId || this._selection.accountId,
+      itemId: options.itemId,
+    };
     this.trigger();
+  };
+
+  // The notification sets the item, then opens Preferences in the same click, so WorkspaceStore
+  // next triggers with Preferences as the root sheet and the item survives.
+  _onWorkspaceChanged = () => {
+    if (this._selection.itemId && WorkspaceStore.rootSheet() !== WorkspaceStore.Sheet.Preferences) {
+      this._selection = { ...this._selection, itemId: undefined };
+    }
   };
 
   /*
@@ -103,8 +140,7 @@ class _PreferencesUIStore extends MailspringStore {
 
   */
   registerPreferencesTab = (tabItem: PreferencesUIStoreTab) => {
-    this._tabs.push(tabItem);
-    this._tabs.sort((a, b) => (a.order > b.order) as any);
+    this._tabs = _.sortBy([...this._tabs, tabItem], 'order');
     if (tabItem.tabId === MAIN_TAB_ITEM_ID) {
       this._selection.tabId = tabItem.tabId;
     }

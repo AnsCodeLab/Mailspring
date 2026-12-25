@@ -1,4 +1,5 @@
 const { localized } = require('../src/intl');
+const { developerToolsAvailable } = require('../src/developer-tools');
 
 module.exports = {
   menu: [
@@ -114,10 +115,15 @@ module.exports = {
           command: 'navigation:go-to-inbox',
           id: 'first',
         },
+        { label: localized('Go to %@', localized('Unread')), command: 'navigation:go-to-unread' },
         { label: localized('Go to %@', localized('Starred')), command: 'navigation:go-to-starred' },
         { label: localized('Go to %@', localized('Sent Mail')), command: 'navigation:go-to-sent' },
         { label: localized('Go to %@', localized('Drafts')), command: 'navigation:go-to-drafts' },
         { label: localized('Go to %@', localized('All Mail')), command: 'navigation:go-to-all' },
+        { type: 'separator' },
+        { label: localized('Actual Size'), command: 'window:zoom-reset' },
+        { label: localized('Zoom In'), command: 'window:zoom-in' },
+        { label: localized('Zoom Out'), command: 'window:zoom-out' },
         { type: 'separator' },
         { label: localized('Enter Full Screen'), command: 'window:toggle-full-screen' },
         {
@@ -185,17 +191,23 @@ module.exports = {
       id: 'Developer',
       label: localized('Developer'),
       submenu: [
-        {
-          label: localized('Run with Debug Flags'),
-          type: 'checkbox',
-          command: 'application:toggle-dev',
-        },
-        { type: 'separator' },
+        ...(developerToolsAvailable()
+          ? [
+              {
+                label: localized('Run with Debug Flags'),
+                type: 'checkbox',
+                command: 'application:toggle-dev',
+              },
+              { type: 'separator' },
+            ]
+          : []),
         { label: localized('Create a Plugin') + '...', command: 'window:create-package' },
         { label: localized('Install a Plugin') + '...', command: 'window:install-package' },
         { type: 'separator' },
         { label: localized('Reload'), command: 'window:reload' },
-        { label: localized('Toggle Developer Tools'), command: 'window:toggle-dev-tools' },
+        ...(developerToolsAvailable()
+          ? [{ label: localized('Toggle Developer Tools'), command: 'window:toggle-dev-tools' }]
+          : []),
         {
           label: localized('Toggle Component Regions'),
           command: 'window:toggle-component-regions',
@@ -212,22 +224,11 @@ module.exports = {
         { label: localized('Minimize'), command: 'application:minimize' },
         { label: localized('Zoom'), command: 'application:zoom' },
         { type: 'separator' },
+        { label: localized('Mail'), command: 'application:show-mail' },
+        { label: localized('Calendar'), command: 'application:show-calendar' },
         {
-          label: localized('Message Viewer'),
-          command: 'application:show-main-window',
-          accelerator: 'CmdOrCtrl+0',
-        },
-        { label: localized('Mail'), command: 'navigation:section-mail' },
-        { label: localized('Calendar'), command: 'navigation:section-calendar' },
-        { label: localized('Contacts'), command: 'navigation:section-contacts' },
-        { type: 'separator' },
-        {
-          label: localized('Open Calendar in New Window'),
-          command: 'application:show-calendar-window',
-        },
-        {
-          label: localized('Open Contacts in New Window'),
-          command: 'application:show-contacts-window',
+          label: localized('Contacts'),
+          command: 'application:show-contacts',
         },
         { type: 'separator', id: 'window-list-separator' },
         { type: 'separator', id: 'account-shortcuts-separator' },
@@ -241,6 +242,7 @@ module.exports = {
         { label: 'VERSION', enabled: false },
         { type: 'separator' },
         { label: localized('Mailspring Help'), command: 'application:view-help' },
+        { label: localized("What's New in Mailspring 2"), command: 'application:show-whats-new' },
         { type: 'separator' },
         { label: localized('Getting Started Guide'), command: 'application:view-getting-started' },
         { label: localized('Mailspring Community'), command: 'application:view-community' },
