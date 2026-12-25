@@ -19,9 +19,7 @@ const ThreadChatBadge: React.FC<{ thread: any }> = ({ thread }) => {
     <div
       className={`ai-thread-badge${active ? ' active' : ''}`}
       title={active ? 'AI is responding...' : 'Has AI chat history'}
-    >
-      ✦
-    </div>
+    />
   );
 };
 ThreadChatBadge.displayName = 'ThreadChatBadge';
