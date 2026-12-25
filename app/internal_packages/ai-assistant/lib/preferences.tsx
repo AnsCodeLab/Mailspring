@@ -3,6 +3,7 @@ import { localized, KeyManager } from 'mailspring-exports';
 import { AIConfig, RAG_DEFAULTS, KEY_API, KEY_WEBSEARCH_API } from './config';
 import { computeAutoTune, autoTuneDescription, AutoTuneResult, CorpusStats } from './auto-tune';
 import { AIService } from './ai-service';
+import { ComposerInstructionsSection } from './composer-instructions-prefs';
 
 const IN_APP_MODELS = [
   {
@@ -1578,6 +1579,8 @@ export default class AIPreferences extends React.Component<
             </div>
           </label>
         </section>
+
+        <ComposerInstructionsSection />
       </div>
     );
   }

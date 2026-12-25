@@ -42,6 +42,31 @@ const K = {
   skillSendEmail: 'ai-assistant.skills.sendEmail',
   skillTrashThread: 'ai-assistant.skills.trashThread',
   skillArchiveThread: 'ai-assistant.skills.archiveThread',
+  // Per-command composer instruction; the command key is appended
+  composerInstructionPrefix: 'ai-assistant.composer.instructions.',
+};
+
+export type ComposerCommandKey =
+  | 'reply'
+  | 'rewrite'
+  | 'shorter'
+  | 'longer'
+  | 'formal'
+  | 'casual'
+  | 'grammar'
+  | 'nextline';
+
+// The editable part of each composer command's prompt. Output-safety rules (output only the
+// body, sender identity, HTML preservation, untrusted-content delimiters) stay in prompts.ts.
+export const DEFAULT_COMPOSER_INSTRUCTIONS: Record<ComposerCommandKey, string> = {
+  reply: 'Write an appropriate reply.',
+  rewrite: 'Rewrite this more clearly.',
+  shorter: 'Make this shorter while keeping the meaning.',
+  longer: 'Expand this with a bit more detail.',
+  formal: 'Rewrite this in a more formal tone.',
+  casual: 'Rewrite this in a more casual, friendly tone.',
+  grammar: 'Fix spelling and grammar; keep wording and meaning otherwise unchanged.',
+  nextline: 'Continue the email naturally.',
 };
 
 export const RAG_DEFAULTS = {
@@ -137,6 +162,12 @@ export const AIConfig = {
   isRagPreferSpeedEnabled: () =>
     get<string>(K.ragMode, 'default') === 'local-fast' ||
     get<boolean>(K.ragPreferSpeed, false) === true,
+  // Composer commands. Read on every run, so edits in Preferences apply without a restart.
+  composerInstructionKey: (key: ComposerCommandKey) => K.composerInstructionPrefix + key,
+  getComposerInstruction: (key: ComposerCommandKey): string => {
+    const custom = String(get(K.composerInstructionPrefix + key, '')).trim();
+    return custom || DEFAULT_COMPOSER_INSTRUCTIONS[key];
+  },
   // Skill toggles
   isSkillSendEmailEnabled: () => get<boolean>(K.skillSendEmail, true) !== false,
   isSkillTrashThreadEnabled: () => get<boolean>(K.skillTrashThread, true) !== false,
