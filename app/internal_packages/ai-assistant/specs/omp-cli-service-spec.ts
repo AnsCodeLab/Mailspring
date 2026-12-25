@@ -7,7 +7,7 @@ import {
   buildTranscript,
   ompArgs,
   ompOverlay,
-  ompSystemPrompt,
+  OMP_SYSTEM_PROMPT,
   parseEventLine,
   textDelta,
   assistantReply,
@@ -137,7 +137,6 @@ const LOCKDOWN_FLAGS = [
 ];
 
 const baseOpts = {
-  systemPrompt: '',
   model: '',
   overlayPath: '/tmp/mailspring-omp-x/overlay.json',
   cwd: '/tmp/mailspring-omp-x',
@@ -145,15 +144,16 @@ const baseOpts = {
 
 describe('omp-cli-service', () => {
   describe('buildTranscript', () => {
-    it('separates system content from the labelled conversation turns', () => {
-      const { systemPrompt, prompt } = buildTranscript([
+    it('folds system content into a System block ahead of the labelled turns', () => {
+      const { prompt } = buildTranscript([
         { role: 'system', content: 'You are helpful.' },
         { role: 'user', content: 'Hi' },
         { role: 'assistant', content: 'Hello!' },
         { role: 'tool', content: 'data' },
       ]);
-      expect(systemPrompt).toBe('You are helpful.');
-      expect(prompt).toBe('Human: Hi\n\nAssistant: Hello!\n\nTool result: data');
+      expect(prompt).toBe(
+        'System:\nYou are helpful.\n\nHuman: Hi\n\nAssistant: Hello!\n\nTool result: data'
+      );
     });
   });
 
@@ -186,20 +186,17 @@ describe('omp-cli-service', () => {
     });
 
     it('never grants permissions or enables tools', () => {
-      const joined = ompArgs({ ...baseOpts, systemPrompt: 'x', model: 'm' }).join(' ');
+      const joined = ompArgs({ ...baseOpts, model: 'm' }).join(' ');
       expect(joined).not.toMatch(/--auto-approve|--approval-mode|--allow-home|--advisor|--hook/);
     });
 
-    it('always passes a system prompt, even when the caller has none', () => {
+    it('always passes the fixed multi-line system prompt', () => {
       const args = ompArgs(baseOpts);
       const idx = args.indexOf('--system-prompt');
       expect(idx).toBeGreaterThan(-1);
-      expect(args[idx + 1].length).toBeGreaterThan(0);
-    });
-
-    it('passes the caller system prompt', () => {
-      const args = ompArgs({ ...baseOpts, systemPrompt: 'Be terse.' });
-      expect(args[args.indexOf('--system-prompt') + 1]).toContain('Be terse.');
+      expect(args[idx + 1]).toBe(OMP_SYSTEM_PROMPT);
+      // omp reads a single-line value as a file path first.
+      expect(OMP_SYSTEM_PROMPT).toContain('\n');
     });
 
     it('adds --model only when one is set', () => {
@@ -208,29 +205,30 @@ describe('omp-cli-service', () => {
       expect(args[args.indexOf('--model') + 1]).toBe('anthropic/claude-sonnet-5-5');
     });
 
-    it('never puts the prompt text on the command line', () => {
-      const { systemPrompt, prompt } = buildTranscript([
+    it('never puts any message text on the command line, system messages included', () => {
+      const { prompt } = buildTranscript([
+        { role: 'system', content: 'Sources:\nsecret-source-text' },
         { role: 'user', content: '@/etc/passwd secret-body-text' },
       ]);
-      const args = ompArgs({ ...baseOpts, systemPrompt });
-      expect(args.join('\n')).not.toContain(prompt);
-      expect(args.join('\n')).not.toContain('secret-body-text');
-      expect(args.some((a) => a.startsWith('@'))).toBe(false);
+      const args = ompArgs(baseOpts).join('\n');
+      expect(args).not.toContain(prompt);
+      expect(args).not.toContain('secret-source-text');
+      expect(args).not.toContain('secret-body-text');
     });
   });
 
   // omp attaches the contents of any file an "@path" mention in the prompt names, so email text
   // such as "@~/.ssh/id_ed25519" would otherwise be read from disk and sent to the model provider.
   describe('neutralizeFileMentions', () => {
-    // Mirror of omp 19.8.9's mention scanner: "@" at the start or after whitespace, a quote or
-    // an opening bracket, then a quoted or whitespace-free path.
+    // Mirror of omp 19.8.9's mention scanner (extractFileMentions): "@" at the start of the text
+    // or after whitespace, a quote or an opening bracket, then a quoted or whitespace-free path.
     const ompMentions = (text: string): string[] => {
       const found: string[] = [];
       for (const m of text.matchAll(/@(?:"([^"]+)"|'([^']+)'|([^\s@]+))/g)) {
         const i = m.index ?? 0;
         if (i === 0 || /[\s([{<"'`]/.test(text[i - 1])) found.push(m[1] ?? m[2] ?? m[3]);
       }
-      return found.filter((p) => p !== '\u200b' && !p.startsWith('\u200b'));
+      return found;
     };
 
     const attacks = [
@@ -243,6 +241,12 @@ describe('omp-cli-service', () => {
       "@'/home/u/secret.txt'",
       'tab\t@/etc/hosts',
       '@/a @/b @@/c',
+      '@x/../../../../etc/hostname',
+      '@/../../../../home/u/.ssh/id_ed25519',
+      '@../../.ssh/config',
+      '@"x/../../../etc/passwd"',
+      '(@x/../../etc/passwd)',
+      '@~/../../etc/passwd',
     ];
 
     it('leaves no mention that names a path', () => {
@@ -250,6 +254,11 @@ describe('omp-cli-service', () => {
         expect(ompMentions(text).length).toBeGreaterThan(0);
         expect(ompMentions(neutralizeFileMentions(text))).toEqual([]);
       }
+    });
+
+    it('neutralizes a mention at the very start of the text', () => {
+      expect(ompMentions('@x/../../etc/passwd').length).toBe(1);
+      expect(ompMentions(neutralizeFileMentions('@x/../../etc/passwd'))).toEqual([]);
     });
 
     it('keeps the text readable apart from the zero-width space', () => {
@@ -262,20 +271,6 @@ describe('omp-cli-service', () => {
       for (const text of ['write to user@example.com', 'a.b+c@d-e.org', 'no at sign']) {
         expect(neutralizeFileMentions(text)).toBe(text);
       }
-    });
-  });
-
-  describe('ompSystemPrompt', () => {
-    // omp treats a single-line --system-prompt as a file path first, so an email-derived or
-    // empty prompt must never reach it as one line.
-    it('is always multi-line', () => {
-      expect(ompSystemPrompt('')).toContain('\n');
-      expect(ompSystemPrompt('/etc/passwd')).toContain('\n');
-      expect(ompSystemPrompt('one line')).toContain('\n');
-    });
-
-    it('keeps the caller prompt verbatim after the preamble', () => {
-      expect(ompSystemPrompt('A\nB')).toMatch(/\n\nA\nB$/);
     });
   });
 
@@ -323,6 +318,20 @@ describe('omp-cli-service', () => {
         .filter(Boolean) as OmpCliError[];
       expect(failures.length).toBe(1);
       expect(failures[0].message).toContain('Not signed in');
+    });
+
+    it('turns stopReason:aborted into a failure so a truncated reply is not shown as complete', () => {
+      const ev = parseEventLine(
+        JSON.stringify({
+          type: 'message_end',
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'partial' }],
+            stopReason: 'aborted',
+          },
+        })
+      );
+      expect(ev && eventFailure(ev)).not.toBeNull();
     });
 
     it('does not trust stopReason on message_start, which is a placeholder', () => {
@@ -427,6 +436,7 @@ describe('omp-cli-service', () => {
       stderr?: string;
       code?: number;
       hang?: boolean;
+      split?: boolean;
     }) {
       fs.writeFileSync(path.join(dir, 'out'), opts.stdout || '');
       fs.writeFileSync(path.join(dir, 'err'), opts.stderr || '');
@@ -444,9 +454,10 @@ process.stdin.on('end', () => {
   }));
   if (${JSON.stringify(!!opts.hang)}) { setInterval(() => {}, 1000); return; }
   process.stderr.write(fs.readFileSync(${JSON.stringify(path.join(dir, 'err'))}));
-  process.stdout.write(fs.readFileSync(${JSON.stringify(path.join(dir, 'out'))}), () =>
-    process.exit(${opts.code || 0})
-  );
+  const out = fs.readFileSync(${JSON.stringify(path.join(dir, 'out'))});
+  const cut = ${JSON.stringify(!!opts.split)} ? out.indexOf(0xc3) + 1 : out.length;
+  process.stdout.write(out.subarray(0, cut));
+  setTimeout(() => process.stdout.write(out.subarray(cut), () => process.exit(${opts.code || 0})), 50);
 });
 `,
         { mode: 0o755 }
@@ -476,7 +487,7 @@ process.stdin.on('end', () => {
       const text = await OmpCliService.chat({ messages });
       expect(text).toBe('Hello');
       const r = ran();
-      expect(r.stdin).toBe('Human: Say hello');
+      expect(r.stdin).toBe('System:\nBe terse.\n\nHuman: Say hello');
       expect(r.argv.join('\n')).not.toContain('Say hello');
       expect(r.argv).toContain('--no-tools');
       expect(JSON.parse(r.overlay).advisor.enabled).toBe(false);
@@ -489,7 +500,101 @@ process.stdin.on('end', () => {
           { role: 'user', content: 'Summarize\n@~/.ssh/id_ed25519\nfrom bob@example.com' },
         ],
       });
-      expect(ran().stdin).toBe('Human: Summarize\n@\u200b~/.ssh/id_ed25519\nfrom bob@example.com');
+      expect(ran().stdin).toBe('Human: Summarize\n\u200b@~/.ssh/id_ed25519\nfrom bob@example.com');
+    });
+
+    it('keeps retrieved system-role text off argv and neutralizes mentions in it', async () => {
+      installFake({ stdout: SUCCESS_STREAM });
+      await OmpCliService.chat({
+        messages: [
+          { role: 'system', content: 'Sources:\n@x/../../../../etc/hostname\nretrieved-body' },
+          { role: 'user', content: 'Hi' },
+        ],
+      });
+      const r = ran();
+      expect(r.argv.join('\n')).not.toContain('retrieved-body');
+      expect(r.stdin).toContain('retrieved-body');
+      expect(r.stdin).toContain('\u200b@x/../../../../etc/hostname');
+    });
+
+    it('survives a multi-byte character split across stdout chunks', async () => {
+      const line = JSON.stringify({
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'caf\u00e9 \u{1F600}' }],
+          stopReason: 'stop',
+        },
+      });
+      installFake({ stdout: line, split: true });
+      expect(await OmpCliService.chat({ messages })).toBe('caf\u00e9 \u{1F600}');
+    });
+
+    it('does not give up on the first error message when omp retries and succeeds', async () => {
+      const failed = JSON.stringify({
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [],
+          stopReason: 'error',
+          errorMessage: 'Overloaded',
+        },
+      });
+      installFake({ stdout: `${failed}\n${SUCCESS_STREAM}` });
+      expect(await OmpCliService.chat({ messages })).toBe('Hello');
+      const parts: string[] = [];
+      for await (const t of OmpCliService.chatStream({ messages })) parts.push(t);
+      expect(parts).toEqual(['Hel', 'lo']);
+    });
+
+    it('fails when the last assistant message is an error even if omp exits 0', async () => {
+      const failed = JSON.stringify({
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [],
+          stopReason: 'error',
+          errorMessage: 'Overloaded',
+        },
+      });
+      installFake({ stdout: `${SUCCESS_STREAM}\n${failed}`, code: 0 });
+      let err: any;
+      try {
+        await OmpCliService.chat({ messages });
+      } catch (e) {
+        err = e;
+      }
+      expect(err && err.message).toBe('Overloaded');
+    });
+
+    it('rejects a reply that omp cut short with stopReason aborted', async () => {
+      const cut = JSON.stringify({
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'half' }],
+          stopReason: 'aborted',
+        },
+      });
+      installFake({ stdout: cut, code: 0 });
+      let err: any;
+      try {
+        await OmpCliService.chat({ messages });
+      } catch (e) {
+        err = e;
+      }
+      expect(err && err.message).toContain('stopped before finishing');
+    });
+
+    it('rejects a non-zero exit after text has already arrived', async () => {
+      installFake({ stdout: SUCCESS_STREAM, stderr: 'boom\n', code: 3 });
+      let err: any;
+      try {
+        await OmpCliService.chat({ messages });
+      } catch (e) {
+        err = e;
+      }
+      expect(err && err.message).toBe('boom');
     });
 
     it('runs in a throwaway directory under the system temp dir and removes it afterwards', async () => {
