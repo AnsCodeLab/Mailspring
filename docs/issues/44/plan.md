@@ -76,4 +76,4 @@ The review is APPROVE WITH RULINGS; see `plan-review.md` (all 17 findings). Thes
 6. **Advanced toggle:** "Show/Hide advanced settings" is a row inside the RAG box, not a `headingAction`.
 7. **Markup:** use fragments rather than wrapper `<section>`/`<div>`. Keep the three React keys that protect uncontrolled inputs.
 8. **Screenshots:** copy the #42 harness to `docs/issues/44/screenshot-harness.js` and make sure the advanced section is expanded when captured.
-9. **Out of scope:** the bug where the web search API key is cleared on blur goes to its own issue, not this ticket.
+9. **Web search API key bug:** filed as #45. It is fixed on this branch as its own commit (`fix(ai-assistant): ... (#45)`), done first, because the row layout makes the accidental delete easier to trigger.
