@@ -26,6 +26,7 @@ import { getGlobalSuggestions } from './suggestions';
 import { dedupeTitles, groupByDate } from './history-utils';
 import { ChatActivityStore } from './chat-activity-store';
 import { ChatTurn, TurnAction } from './chat-turn';
+import { renderReply } from './markdown/render';
 
 type Turn = { role: 'user' | 'assistant'; content: string };
 
@@ -146,247 +147,6 @@ function getFollowUpSuggestions(turns: Turn[], hasThread: boolean): string[] {
   if (hasThread)
     return ['Draft a reply', 'Summarize this thread', 'Find related emails', "Who's CC'd?"];
   return ['Search recent emails', 'Find emails from today', 'Show unread messages'];
-}
-
-// ─── Markdown renderer ────────────────────────────────────────────────────────
-
-function parseTableRow(line: string): string[] {
-  // Split on | and drop the leading/trailing empty segments from border pipes.
-  const parts = line.split('|');
-  return (parts[0].trim() === '' ? parts.slice(1) : parts)
-    .slice(0, parts[parts.length - 1].trim() === '' ? -1 : undefined)
-    .map((c) => c.trim());
-}
-
-function renderInline(text: string, key?: string | number): React.ReactNode {
-  const parts: React.ReactNode[] = [];
-  const re = /(\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|\*([^*\n]+?)\*|_([^_\n]+?)_|`([^`]+)`)/g;
-  let last = 0;
-  let m: RegExpExecArray | null;
-  let idx = 0;
-  while ((m = re.exec(text)) !== null) {
-    if (m.index > last) parts.push(text.slice(last, m.index));
-    if (m[2] !== undefined || m[3] !== undefined) {
-      parts.push(<strong key={`${key}-b${idx++}`}>{m[2] ?? m[3]}</strong>);
-    } else if (m[4] !== undefined) {
-      parts.push(<s key={`${key}-s${idx++}`}>{m[4]}</s>);
-    } else if (m[5] !== undefined || m[6] !== undefined) {
-      parts.push(<em key={`${key}-i${idx++}`}>{m[5] ?? m[6]}</em>);
-    } else {
-      parts.push(
-        <code key={`${key}-c${idx++}`} className="ai-inline-code">
-          {m[7]}
-        </code>
-      );
-    }
-    last = m.index + m[0].length;
-  }
-  if (last < text.length) parts.push(text.slice(last));
-  return parts;
-}
-
-function renderMarkdown(text: string): React.ReactNode {
-  const nodes: React.ReactNode[] = [];
-  const lines = text.split('\n');
-  let i = 0;
-  let ulItems: React.ReactNode[] = [];
-  let olItems: React.ReactNode[] = [];
-  let tableRows: Array<{ cells: string[]; isHeader: boolean }> = [];
-  let tableAligns: Array<'left' | 'center' | 'right' | undefined> = [];
-
-  const flushUl = () => {
-    if (!ulItems.length) return;
-    nodes.push(<ul key={`ul-${i}`}>{ulItems}</ul>);
-    ulItems = [];
-  };
-  const flushOl = () => {
-    if (!olItems.length) return;
-    nodes.push(<ol key={`ol-${i}`}>{olItems}</ol>);
-    olItems = [];
-  };
-  const flushTable = () => {
-    if (!tableRows.length) return;
-    const headers = tableRows.filter((r) => r.isHeader);
-    const body = tableRows.filter((r) => !r.isHeader);
-    nodes.push(
-      <div key={`tbl-${i}`} className="ai-md-table-wrap">
-        <table className="ai-md-table">
-          {headers.length > 0 && (
-            <thead>
-              {headers.map((row, ri) => (
-                <tr key={ri}>
-                  {row.cells.map((cell, ci) => (
-                    <th key={ci} style={{ textAlign: tableAligns[ci] }}>
-                      {renderInline(cell, `${i}-th-${ri}-${ci}`)}
-                    </th>
-                  ))}
-                </tr>
-              ))}
-            </thead>
-          )}
-          {body.length > 0 && (
-            <tbody>
-              {body.map((row, ri) => (
-                <tr key={ri}>
-                  {row.cells.map((cell, ci) => (
-                    <td key={ci} style={{ textAlign: tableAligns[ci] }}>
-                      {renderInline(cell, `${i}-td-${ri}-${ci}`)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          )}
-        </table>
-      </div>
-    );
-    tableRows = [];
-    tableAligns = [];
-  };
-  const flushAll = () => {
-    flushUl();
-    flushOl();
-    flushTable();
-  };
-
-  while (i < lines.length) {
-    const line = lines[i];
-
-    // Fenced code block
-    if (line.startsWith('```')) {
-      flushAll();
-      const lang = line.slice(3).trim();
-      const codeLines: string[] = [];
-      i++;
-      while (i < lines.length && !lines[i].startsWith('```')) {
-        codeLines.push(lines[i]);
-        i++;
-      }
-      nodes.push(
-        <pre key={`pre-${i}`} className="ai-code-block">
-          {lang && <div className="ai-code-lang">{lang}</div>}
-          <code>{codeLines.join('\n')}</code>
-        </pre>
-      );
-      i++;
-      continue;
-    }
-
-    // ATX headings
-    if (/^#{1,3} /.test(line)) {
-      flushAll();
-      const level = (line.match(/^#+/) || [''])[0].length;
-      const Tag = `h${Math.min(level + 2, 6)}` as 'h3' | 'h4' | 'h5' | 'h6';
-      nodes.push(
-        <Tag key={`h-${i}`} className="ai-md-heading">
-          {renderInline(line.slice(level + 1), i)}
-        </Tag>
-      );
-      i++;
-      continue;
-    }
-
-    // Horizontal rule (standalone ---, ***, ___)
-    if (/^([-*_])\1{2,}$/.test(line.trim()) && tableRows.length === 0) {
-      flushAll();
-      nodes.push(<hr key={`hr-${i}`} className="ai-md-hr" />);
-      i++;
-      continue;
-    }
-
-    // GFM table — header row followed by separator
-    if (line.includes('|') && tableRows.length === 0) {
-      const next = lines[i + 1] || '';
-      if (/^\s*\|?[\s\-:|]+\|/.test(next)) {
-        flushUl();
-        flushOl();
-        tableRows.push({ cells: parseTableRow(line), isHeader: true });
-        i++;
-        tableAligns = parseTableRow(next).map((c) => {
-          if (c.startsWith(':') && c.endsWith(':')) return 'center';
-          if (c.endsWith(':')) return 'right';
-          if (c.startsWith(':')) return 'left';
-          return undefined;
-        });
-        i++;
-        continue;
-      }
-    }
-    // Table body rows
-    if (tableRows.length > 0 && line.includes('|')) {
-      tableRows.push({ cells: parseTableRow(line), isHeader: false });
-      i++;
-      continue;
-    }
-    // End of table
-    if (tableRows.length > 0) flushTable();
-
-    // Unordered list
-    if (/^[-*+] /.test(line)) {
-      flushOl();
-      ulItems.push(<li key={`li-${i}`}>{renderInline(line.slice(2), i)}</li>);
-      i++;
-      continue;
-    }
-
-    // Ordered list
-    if (/^\d+\. /.test(line)) {
-      flushUl();
-      olItems.push(<li key={`oli-${i}`}>{renderInline(line.replace(/^\d+\. /, ''), i)}</li>);
-      i++;
-      continue;
-    }
-
-    // Blockquote
-    if (line.startsWith('> ')) {
-      flushAll();
-      nodes.push(
-        <blockquote key={`bq-${i}`} className="ai-md-blockquote">
-          {renderInline(line.slice(2), i)}
-        </blockquote>
-      );
-      i++;
-      continue;
-    }
-
-    // Blank line
-    if (line.trim() === '') {
-      flushAll();
-      nodes.push(<div key={`gap-${i}`} className="ai-para-gap" />);
-      i++;
-      continue;
-    }
-
-    // Paragraph (collect consecutive plain lines)
-    flushAll();
-    const paraLines: string[] = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() !== '' &&
-      !/^#{1,3} /.test(lines[i]) &&
-      !lines[i].startsWith('```') &&
-      !/^[-*+] /.test(lines[i]) &&
-      !/^\d+\. /.test(lines[i]) &&
-      !lines[i].startsWith('> ') &&
-      !(lines[i].includes('|') && /^\s*\|?[\s\-:|]+\|/.test(lines[i + 1] || ''))
-    ) {
-      paraLines.push(lines[i]);
-      i++;
-    }
-    if (paraLines.length) {
-      nodes.push(
-        <p key={`p-${i}`}>
-          {paraLines.flatMap((l, pi) =>
-            pi < paraLines.length - 1
-              ? [renderInline(l, `${i}-${pi}`), <br key={`br-${i}-${pi}`} />]
-              : [renderInline(l, `${i}-${pi}`)]
-          )}
-        </p>
-      );
-    }
-  }
-  flushAll();
-  return nodes;
 }
 
 // ─── AI Panel Toggle Button (in thread toolbar) ───────────────────────────────
@@ -1223,7 +983,7 @@ export default class AIChatPanel extends React.Component<
                   actions.push({
                     kind: 'copy',
                     title: localized('Copy'),
-                    onClick: () => require('electron').clipboard.writeText(t.content),
+                    onClick: () => require('@electron/remote').clipboard.writeText(t.content),
                   });
                   if (t.role === 'user') {
                     actions.push({
@@ -1261,7 +1021,7 @@ export default class AIChatPanel extends React.Component<
                   >
                     {t.role === 'assistant' ? (
                       <>
-                        {t.content ? renderMarkdown(t.content) : null}
+                        {t.content ? renderReply(t.content, { streaming: isStreaming }) : null}
                         {isStreaming && !t.content && (
                           <span className="ai-status-text">
                             {statusForPhase(
@@ -1270,7 +1030,7 @@ export default class AIChatPanel extends React.Component<
                             )}
                           </span>
                         )}
-                        {isStreaming && <span className="ai-cursor">▊</span>}
+                        {isStreaming && !t.content && <span className="ai-cursor">▊</span>}
                       </>
                     ) : (
                       t.content || '​'

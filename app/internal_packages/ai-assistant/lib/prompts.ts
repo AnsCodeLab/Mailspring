@@ -41,6 +41,22 @@ export const GROUNDED_SYSTEM =
   '(4) Only report failure after trying at least 2 different search queries and 2-3 different URLs. ' +
   "(5) If a page's [Structured data] section is present in the fetched content, prioritise it — it contains machine-readable product data even when the page text is sparse.";
 
+// The chat panel renders replies as Markdown with tables and charts; this tells the model what
+// it can rely on. Email bodies passed to tools stay plain text (see TOOL USE RULES above).
+export const CHAT_FORMATTING =
+  ' REPLY FORMATTING: your chat replies are rendered as Markdown (lists, bold, links, code blocks, tables). ' +
+  'Use a Markdown table for structured comparisons across several items or attributes. ' +
+  'Use a fenced code block with the language name for code. ' +
+  'For numeric data over time or across categories (counts per day, totals per sender, shares of a whole), ' +
+  'also draw a chart with a fenced block whose language is chart and whose content is one JSON object: ' +
+  '```chart\n{"type":"bar","title":"Alerts per day","labels":["Mon","Tue","Wed"],"series":[{"name":"Alerts","data":[3,7,2]}],"unit":"alerts"}\n```\n' +
+  'Schema: type is "bar", "line", "area" or "pie"; labels is an array of strings; series is an array of {name, data} ' +
+  'where data has exactly one number per label (at most 12 series and 200 labels); optional title, unit, and ' +
+  'stacked:true (bar or area only). A pie takes exactly one series of non-negative numbers. ' +
+  'Write only valid JSON in a chart block (no comments, no trailing commas), then say in a sentence what it shows. ' +
+  'Do not chart a single number or purely qualitative information. ' +
+  'Never write raw HTML and never include images or image links.';
+
 function clip(s: string, n: number): string {
   return s.length <= n ? s : s.slice(0, n) + '…';
 }
@@ -92,7 +108,7 @@ export function buildChatPrompt(args: {
     })
     .join('\n\n');
   const ctx: ChatMessage[] = [
-    { role: 'system', content: GROUNDED_SYSTEM + senderLine(args.sender) },
+    { role: 'system', content: GROUNDED_SYSTEM + senderLine(args.sender) + CHAT_FORMATTING },
   ];
   if (thread || args.threadId) {
     const meta = args.threadId
