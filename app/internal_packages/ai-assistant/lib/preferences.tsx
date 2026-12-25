@@ -144,6 +144,7 @@ export default class AIPreferences extends React.Component<
   Record<string, never>,
   {
     apiKey: string;
+    webSearchApiKey: string;
     testing: boolean;
     testResult: string;
     testOk: boolean;
@@ -178,6 +179,7 @@ export default class AIPreferences extends React.Component<
 > {
   state = {
     apiKey: '',
+    webSearchApiKey: '',
     testing: false,
     testResult: '',
     testOk: false,
@@ -214,6 +216,9 @@ export default class AIPreferences extends React.Component<
 
   componentDidMount() {
     KeyManager.getPassword(KEY_API).then((k) => this.setState({ apiKey: k || '' }));
+    KeyManager.getPassword(KEY_WEBSEARCH_API).then((k) =>
+      this.setState({ webSearchApiKey: k || '' })
+    );
     this._startProgressPolling();
     if (AIConfig.isKnowledgeBaseEnabled()) this._checkBackendReady();
     this._fetchModels();
@@ -1423,6 +1428,8 @@ export default class AIPreferences extends React.Component<
                         )}
                         <input
                           type="password"
+                          value={this.state.webSearchApiKey}
+                          onChange={(e) => this.setState({ webSearchApiKey: e.target.value })}
                           onBlur={(e) => this._saveKey(KEY_WEBSEARCH_API, e.target.value)}
                         />
                       </label>
