@@ -23,7 +23,7 @@
   cursor: pointer;
 
   &:hover {
-    background: @background-secondary;
+    background: color-mix(in srgb, @text-color 7%, @background-primary);
   }
 }
 
@@ -122,6 +122,11 @@
 
 .ai-toggle-btn {
   font-size: @font-size;
+
+  svg {
+    vertical-align: -2px;
+    margin-right: 4px;
+  }
   opacity: 0.6;
   transition:
     opacity 0.15s,
@@ -347,9 +352,6 @@
 
     .ai-turn-body {
       min-width: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
     }
 
     .ai-bubble {
@@ -479,27 +481,36 @@
       }
     }
 
-    // Copy / retry / draft actions: below the turn, shown while it is hovered or focused.
-    // The row sits in the gap to the next turn (negative bottom margin) so hidden actions
-    // do not stretch the spacing between turns.
+    // Copy / retry / draft actions. The row is positioned inside the gap below the turn and
+    // takes no layout space, so bubble-to-bubble spacing is @ai-turn-gap whether or not a
+    // turn has actions (a streaming turn has none) and nothing shifts when streaming ends.
+    // Its buttons are taller than the gap and overflow it symmetrically; the row ignores
+    // the pointer until the turn is hovered or focused so it never blocks the next turn.
+    position: relative;
+
     .ai-turn-footer {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      height: @ai-turn-gap;
       display: flex;
       align-items: center;
       gap: 8px;
-      height: 22px;
-      margin: 2px 0 -12px;
       opacity: 0;
+      pointer-events: none;
       transition: opacity 0.15s;
     }
     &:hover .ai-turn-footer,
     &:focus-within .ai-turn-footer {
       opacity: 1;
+      pointer-events: auto;
     }
 
     .ai-bubble-draft-btn {
       font-size: @ai-font-secondary;
       padding: 0 8px;
-      line-height: 20px;
+      line-height: 18px;
       border: 1px solid @border-color-divider;
       border-radius: 4px;
       background: transparent;
@@ -517,8 +528,8 @@
     }
 
     .ai-turn-action-btn {
-      width: 22px;
-      height: 22px;
+      width: 20px;
+      height: 20px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -1076,6 +1087,10 @@
     background: color-mix(in srgb, @color-danger 12%, transparent);
     border-color: @color-danger;
   }
+}
+
+.ai-adv-summary {
+  color: @accent-primary;
 }
 
 .ai-adv-chevron {

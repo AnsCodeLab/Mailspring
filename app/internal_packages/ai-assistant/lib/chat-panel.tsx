@@ -12,6 +12,7 @@ import {
   SanitizeTransformer,
   localized,
 } from 'mailspring-exports';
+import { SVGIcons } from 'mailspring-component-kit';
 import { AIService, ChatMessage, isCliProvider } from './ai-service';
 import { buildChatPrompt, RetrievedSource, SenderIdentity } from './prompts';
 import { loadThreadMessages } from './thread-context';
@@ -414,6 +415,7 @@ export class AIToggleButton extends React.Component<Record<string, never>, { ope
           className={`btn btn-toolbar ai-toggle-btn ${this.state.open ? 'active' : ''}`}
           onClick={() => AppEnv.config.set(AIConfig.keys.panelOpen, !this.state.open)}
         >
+          <SVGIcons.Sparkle size={14} />
           AI
         </button>
       </div>

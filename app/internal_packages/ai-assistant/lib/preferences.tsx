@@ -967,10 +967,10 @@ export default class AIPreferences extends React.Component<
           <h3>{localized('RAG and agent parameters')}</h3>
           <details>
             <summary
+              className="ai-adv-summary"
               style={{
                 cursor: 'pointer',
                 fontSize: 12,
-                color: 'var(--accent-primary, #6366f1)',
                 marginBottom: 8,
               }}
             >
