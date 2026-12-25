@@ -44,9 +44,15 @@ async function readAttachment(file: any): Promise<string | null> {
   }
 }
 
-export async function loadThreadMessages(thread: any): Promise<ThreadMsg[]> {
+// `excludeDrafts` leaves out unsent drafts, which are not part of the conversation a reply
+// answers; the chat panel keeps them.
+export async function loadThreadMessages(
+  thread: any,
+  options: { excludeDrafts?: boolean } = {}
+): Promise<ThreadMsg[]> {
   if (!thread) return [];
-  const messages = await thread.messages({ includeHidden: false });
+  const all = await thread.messages({ includeHidden: false });
+  const messages = options.excludeDrafts ? all.filter((m: any) => !m.draft) : all;
   return Promise.all(
     messages.map(async (m: any) => {
       const files: any[] = m.files || [];
