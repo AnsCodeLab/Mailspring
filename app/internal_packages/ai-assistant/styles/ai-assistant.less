@@ -30,101 +30,6 @@
 // ─── Preferences ───────────────────────────────────────────────────────────────
 
 .container-ai-assistant {
-  section {
-    margin-bottom: 24px;
-
-    h2 {
-      font-size: @font-size-large;
-      font-weight: 700;
-      margin: 0 0 14px;
-    }
-    h3 {
-      font-size: @font-size;
-      font-weight: 600;
-      margin: 0 0 10px;
-      color: @text-color;
-      opacity: 0.85;
-    }
-  }
-
-  label {
-    display: block;
-    margin-bottom: 10px;
-    color: @text-color;
-    font-size: @font-size;
-
-    input[type='text'],
-    input[type='password'],
-    select {
-      display: block;
-      width: 100%;
-      margin-top: 4px;
-      box-sizing: border-box;
-    }
-    input[type='checkbox'] {
-      margin-right: 6px;
-    }
-  }
-
-  // Hints and secondary text use the size Preferences gives .settings-row-hint.
-  .ai-prefs-note,
-  .ai-prefs-lead,
-  .ai-prefs-field-hint,
-  .ai-prefs-inline-hint,
-  .ai-prefs-skill-hint,
-  .ai-prefs-embed-info,
-  .ai-prefs-mode-description,
-  .ai-prefs-source-note,
-  .ai-prefs-status-line,
-  .ai-prefs-backend-status {
-    font-size: @ai-font-secondary;
-    line-height: 1.4;
-    color: @text-color-subtle;
-  }
-
-  .ai-prefs-note {
-    margin: 4px 0 10px;
-  }
-  .ai-prefs-lead {
-    margin: 0 0 10px;
-  }
-  .ai-prefs-field-hint {
-    margin-top: 3px;
-  }
-  .ai-prefs-inline-hint {
-    margin-left: 6px;
-  }
-  .ai-prefs-skill-hint {
-    margin: 2px 0 0 20px;
-  }
-  .ai-prefs-embed-info {
-    margin-bottom: 6px;
-  }
-  .ai-prefs-mode-description {
-    margin-bottom: 8px;
-  }
-  .ai-prefs-source-note {
-    margin-bottom: 10px;
-    font-style: italic;
-  }
-  .ai-prefs-status-line {
-    padding: 10px 0;
-  }
-  .ai-prefs-backend-status {
-    margin-bottom: 6px;
-  }
-
-  .ai-prefs-field-hint.warn,
-  .ai-prefs-inline-hint.warn {
-    color: color-mix(in srgb, @color-warning 60%, @text-color);
-  }
-  .ai-prefs-inline-hint.warn {
-    margin-left: 10px;
-  }
-  .ai-prefs-adv-actions .ai-prefs-inline-hint {
-    margin-left: 0;
-  }
-
   .ai-prefs-ok,
   .ai-prefs-test-result.ok {
     color: color-mix(in srgb, @color-success 70%, @text-color);
@@ -133,84 +38,40 @@
   .ai-prefs-test-result.error {
     color: @color-danger;
   }
-  .ai-prefs-subtle {
-    color: @text-color-subtle;
+
+  // Bordered fields have no row styling in the kit, so they take the width of a short value.
+  input[type='number'] {
+    width: 96px;
+    flex-shrink: 0;
   }
-  .ai-prefs-test-result {
-    font-size: @font-size;
-    font-weight: 500;
+  input[type='password'] {
+    flex: 0 1 220px;
+    width: auto;
   }
 
-  .ai-prefs-model-row {
-    display: flex;
-    gap: 6px;
-    margin-top: 4px;
-
-    select,
-    input[type='text'] {
-      flex: 1;
-    }
-    .btn {
-      flex-shrink: 0;
-    }
+  // The control and Refresh sit together at the right edge.
+  .settings-row-main:has(> .ai-prefs-refresh) > .settings-row-label {
+    margin-right: auto;
   }
 
-  .ai-prefs-test-row,
-  .ai-prefs-adv-actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .ai-prefs-adv-actions {
-    gap: 12px;
-    margin-top: 12px;
+  .settings-row-main > .btn {
+    flex-shrink: 0;
   }
 
-  .ai-prefs-prefer-speed {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 4px;
-  }
-
-  .ai-prefs-param-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0 20px;
-  }
-  .ai-prefs-grid-wrap {
-    margin-top: 10px;
-  }
-
-  .ai-prefs-progress-label {
-    margin-bottom: 4px;
-  }
   .ai-prefs-progress {
     width: 100%;
   }
-  .ai-prefs-actions {
-    margin-top: 6px;
-  }
-  .ai-prefs-block {
-    margin-top: 8px;
-  }
-}
-
-.ai-prefs-root {
-  max-width: 600px;
-  margin: 0 auto;
 }
 
 // ─── RAG mode selector ────────────────────────────────────────────────────────
 
 .ai-rag-mode-selector {
   display: flex;
-  margin-bottom: 10px;
+  flex-shrink: 0;
 
   button {
-    flex: 1;
-    padding: 5px 8px;
-    font-size: @ai-font-secondary;
+    padding: 3px 12px;
+    font-size: @font-size;
     border: 1px solid @border-color-primary;
     background: transparent;
     color: @text-color-subtle;
@@ -227,29 +88,15 @@
     }
 
     &.active {
-      background: @accent-primary;
-      color: white;
+      background: color-mix(in srgb, @accent-primary 16%, transparent);
+      color: @text-color;
       border-color: @accent-primary;
     }
 
     &:not(.active):hover {
-      background: rgba(0, 0, 0, 0.06);
+      background: color-mix(in srgb, @text-color 7%, transparent);
     }
   }
-}
-
-.ai-param-readonly {
-  display: block;
-  width: 100%;
-  margin-top: 4px;
-  padding: 5px 8px;
-  box-sizing: border-box;
-  background: rgba(0, 0, 0, 0.04);
-  border: 1px solid @input-border-color;
-  border-radius: 4px;
-  font-size: @font-size;
-  color: @text-color-subtle;
-  font-variant-numeric: tabular-nums;
 }
 
 // ─── AI Toggle toolbar button ──────────────────────────────────────────────────
@@ -1141,11 +988,4 @@
     background: color-mix(in srgb, @color-danger 12%, transparent);
     border-color: @color-danger;
   }
-}
-
-.ai-adv-summary {
-  color: @accent-primary;
-  cursor: pointer;
-  font-size: @font-size;
-  margin-bottom: 8px;
 }

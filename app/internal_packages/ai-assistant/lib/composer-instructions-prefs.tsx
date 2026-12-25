@@ -1,5 +1,6 @@
 import React from 'react';
 import { localized } from 'mailspring-exports';
+import { SettingsGroup, SettingsRow } from 'mailspring-component-kit';
 import { AIConfig, DEFAULT_COMPOSER_INSTRUCTIONS } from './config';
 import { COMPOSER_COMMANDS } from './composer-commands';
 
@@ -16,38 +17,38 @@ export class ComposerInstructionsSection extends React.Component {
 
   render() {
     return (
-      <section className="composer-instructions">
-        <h3>{localized('Composer commands')}</h3>
-        <p className="composer-instructions-note">
-          {localized(
-            'The instruction each AI command in the composer sends to the model. Leave a field empty to use the default. Rules that keep the output usable, such as returning only the email text, are always applied.'
-          )}
-        </p>
+      <SettingsGroup
+        heading={localized('Composer commands')}
+        description={localized(
+          'The instruction each AI command in the composer sends to the model. Leave a field empty to use the default. Rules that keep the output usable, such as returning only the email text, are always applied.'
+        )}
+      >
         {COMPOSER_COMMANDS.map(({ key, label }) => {
           const configKey = AIConfig.composerInstructionKey(key);
           const value = String(AppEnv.config.get(configKey) ?? '');
+          const id = `composer-instruction-${key}`;
           return (
-            <div className="composer-instruction" key={key}>
-              <label htmlFor={`composer-instruction-${key}`}>{localized(label)}</label>
-              <textarea
-                id={`composer-instruction-${key}`}
-                rows={2}
-                value={value}
-                placeholder={DEFAULT_COMPOSER_INSTRUCTIONS[key]}
-                onChange={(e) => this._set(configKey, e.target.value)}
-              />
+            <SettingsRow key={key} label={<label htmlFor={id}>{localized(label)}</label>}>
               <button
                 type="button"
-                className="composer-instruction-reset"
+                className="btn-bare composer-instruction-reset"
                 disabled={!value}
                 onClick={() => this._set(configKey, '')}
               >
                 {localized('Reset to default')}
               </button>
-            </div>
+              <textarea
+                id={id}
+                className="composer-instruction-field"
+                rows={2}
+                value={value}
+                placeholder={DEFAULT_COMPOSER_INSTRUCTIONS[key]}
+                onChange={(e) => this._set(configKey, e.target.value)}
+              />
+            </SettingsRow>
           );
         })}
-      </section>
+      </SettingsGroup>
     );
   }
 }
