@@ -117,8 +117,8 @@ const truncate = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}
 const W = 280;
 const H = 170;
 const MARGIN = { top: 8, right: 12, bottom: 26, left: 12 };
-const TICK_CHAR_W = 6;
-const LABEL_CHAR_W = 5.6;
+const TICK_CHAR_W = 6.6;
+const LABEL_CHAR_W = 6.2;
 
 const seriesClass = (i: number) => `ai-chart-series-${(i % PALETTE_SIZE) + 1}`;
 

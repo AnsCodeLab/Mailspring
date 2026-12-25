@@ -109,7 +109,55 @@ delta is the full amount. Importing `highlight.js/lib/core` with 13 languages cu
 memory, not the shipped size: the package's `es/` (2.1 MB), `styles/` (2.6 MB) and `scss/` (1.4 MB)
 directories are never loaded. Ignoring `node_modules/highlight.js/{es,styles,scss}` in
 `app/build/build.js` would drop about 4 MB of the 6.2 MB; that file is outside this ticket's
-assignment, so it is left for the owner to decide.
+assignment. Done after the rebase: see "Rebase onto master" below (asar delta now about +2.2 MB).
+
+## Rebase onto master (2026-12-25)
+
+Rebased onto `origin/master`, which now carries #33 (ChatTurn layout, 14px body scale) and #34
+(omp provider). The conflict in `chat-panel.tsx` was resolved by keeping #33's `ChatTurn`
+structure and reapplying the three #37 changes: `renderReply` replaces `renderMarkdown`,
+reply Copy uses `require('@electron/remote').clipboard`, and the standalone cursor shows only
+while the reply is still empty.
+
+### Small-text audit vs #33's scale
+
+The panel body is 14px, and `ai-markdown.less` inherits it (`em` sizes throughout). Changes made
+so nothing renders below 12px at the default zoom:
+
+- `.ai-code-lang`, `.ai-code-copy`, `.ai-md-table-copy`: 0.8em (11.2px) raised to 0.86em (12px).
+- Chart axis/tick text: 10 to 11.5 viewBox units; with the 280-wide viewBox and a 300px
+  `min-width` on the svg plus horizontal scroll on the chart container, axis text never scales
+  below 12px instead of shrinking in narrow panels.
+- Chart viewBox shrunk from 360x210 to 280x170 (pie radius 78 to 62) so charts stay legible at
+  the panel width #33 gives them.
+- Table and code horizontal scrollers get theme scrollbars instead of the platform light ones.
+
+The screenshot driver scans every text node in each reply bubble (SVG text corrected for the
+viewBox scale) and reported no text under 12px in any bubble, light or dark.
+
+### Package size cut
+
+Added one ignore rule to the existing `ignore` list in `app/build/build.js` (no new mechanism):
+`/node_modules[/]+highlight\.js[/]+(es|styles|scss)$/`, with a comment noting `lib/` is the
+only part loaded. Trunk `types/` (12 KB of `.d.ts`) is kept. Measured by packing `marked` +
+`highlight.js` with the build.js ignore rules via `asar pack`:
+
+| | asar bytes | gzip of the tree |
+|---|---|---|
+| Before (full highlight.js) | 6,234,929 | hljs 1,135,831 + marked 68,902 |
+| After (lib + languages only) | 2,184,264 (about +2.2 MB) | hljs 490,004 + marked 68,902 |
+
+`highlight.js` in the tree is now 1.76 MB (lib + 13 languages) plus 313 KB for `marked`.
+The `lib/core` + `json` smoke require still highlights correctly.
+
+### Re-verification after the rebase
+
+| Check | Result |
+|-------|--------|
+| ai-assistant specs (`ai-assistant/specs/`) | `397 passing`, 0 failing (up from 324: the #33 ChatTurn and #34 omp specs merged into the same package directory since the first run) |
+| `npm run lint:check` | exit 0 |
+| `npx tsc -p ./app --noEmit` | exit 0 |
+| Screenshots | All 20 retaken on the rebased branch, so numbered-list, table, bar chart and full-window shots now show #33's layout; the driver re-confirmed one `openExternal` call, clipboard contents, first paragraph re-mounted 0 times, and the small-text scan |
 
 ## Not covered
 
