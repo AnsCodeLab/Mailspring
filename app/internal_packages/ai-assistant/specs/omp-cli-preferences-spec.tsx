@@ -122,8 +122,9 @@ process.stdin.on('end', () => process.stdout.write(${JSON.stringify(REPLY_STREAM
   it('Test connection succeeds when omp answers', async () => {
     chooseOmp();
     press();
-    await settle(() => resultText().includes('✓'));
-    expect(resultText()).toContain('✓ Connected (replied "OK")');
+    await settle(() => resultText().includes('Connected'));
+    expect(resultText()).toContain('Connected (replied "OK")');
+    expect(resultText()).not.toContain('✓');
   });
 
   it('Test connection shows the not-found error for a wrong path', async () => {
