@@ -178,6 +178,23 @@ Also covered: a 1e-80 range keeps finite distinct ticks; 5e-324 no longer yields
 | `npm run lint:check` | exit 0 |
 | `npx tsc -p ./app --noEmit` | exit 0 |
 
+## Pre-push fixes
+
+| # | Defect | Fix | Evidence |
+|---|--------|-----|----------|
+| 1 | Loose task item (`- [x] a\n\n- [ ] b`): checkbox on its own line above the label | The checkbox is rendered inside the item's first paragraph (before a non-paragraph first block it stays a sibling) | Spec: both `li.ai-md-task` have `:scope > p > input` and no direct `input`; checked state kept; a tight task item still starts with its checkbox. Screenshots `chart-line-offset-*.png` show the two loose items with the box beside the label |
+| 2 | Tick labels repeated for narrow ranges (`[100.001, 100.004]` showed `100` each time) | Labels take the precision of the tick step (`tickFormatter`); `formatValue` (tooltips, aria-label) now keeps six significant digits | Specs: ticks distinct and containing the data values for `[100.001, 100.004]`, `[0.5001, 0.5004]`, `[1766620800001, 1766620800004]`; tooltips `x, p0: 100.001` / `x, p1: 100.004`; ordinary bar ticks still `0 2 4 6 8` |
+| 3 | Axis line of a line chart not starting at zero drawn off the chart (y=1368 in a 170 high viewBox) | Baseline clamped to the plot area | Spec: for `[90, 100, 95]` the axis y lies inside the viewBox and on the lowest gridline; with zero in range (`[-2, 5]`) it stays between the gridlines. Screenshot: `chart-line-offset-light.png` and `-dark.png` (axis on the bottom edge, ticks 90 to 100) |
+
+Five of the new specs fail with the three fixes removed (checked by stashing `lib/markdown`), and pass with them.
+
+| Check | Result |
+|-------|--------|
+| ai-assistant specs | `433 passing`, 0 failing |
+| `npm run lint:check` | exit 0 |
+| `npx tsc -p ./app --noEmit` | exit 0 |
+| Screenshots | all 20 retaken, plus new `chart-line-offset-{light,dark}.png`; line charts viewed in both themes |
+
 ## Not covered
 
 - No real model was used; replies come from the stub, so the prompt's effect on a model's

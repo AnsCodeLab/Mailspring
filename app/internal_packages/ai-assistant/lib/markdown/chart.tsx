@@ -123,11 +123,18 @@ export function niceTicks(min: number, max: number, target = 5): number[] {
   return ticks;
 }
 
-// Whole numbers as they are; others to two decimals, or three significant digits below 1 so
-// small values do not collapse to 0.
+// Whole numbers as they are; others to six significant digits, so neither a small value nor a
+// small difference between large ones collapses.
 export function formatValue(n: number): string {
-  if (Number.isInteger(n)) return String(n);
-  return String(Math.abs(n) < 1 ? Number(n.toPrecision(3)) : Number(n.toFixed(2)));
+  return Number.isInteger(n) ? String(n) : String(Number(n.toPrecision(6)));
+}
+
+// Axis labels carry exactly the precision of the tick step, so neighbouring ticks of a narrow
+// range (100.001, 100.002, ...) stay distinguishable.
+export function tickFormatter(ticks: number[]): (t: number) => string {
+  const step = ticks.length > 1 ? ticks[1] - ticks[0] : 1;
+  const decimals = Math.min(100, Math.max(0, -Math.floor(Math.log10(step * (1 + 1e-9)))));
+  return (t) => String(Number(t.toFixed(decimals)));
 }
 
 const truncate = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -216,7 +223,8 @@ function CartesianChart({ spec }: { spec: ChartSpec }) {
   const ticks = niceTicks(lo, hi);
   const top = ticks[ticks.length - 1];
   const bottom = ticks[0];
-  const tickWidth = Math.max(...ticks.map((t) => formatValue(t).length)) * TICK_CHAR_W + 10;
+  const tickLabel = tickFormatter(ticks);
+  const tickWidth = Math.max(...ticks.map((t) => tickLabel(t).length)) * TICK_CHAR_W + 10;
   const plot: Plot = {
     x0: MARGIN.left + tickWidth,
     x1: W - MARGIN.right,
@@ -224,6 +232,9 @@ function CartesianChart({ spec }: { spec: ChartSpec }) {
     y1: MARGIN.top,
   };
   const y = (v: number) => plot.y0 - ((v - bottom) / (top - bottom)) * (plot.y0 - plot.y1);
+  // A line chart whose values stay far from zero has no zero line; the axis then sits on the
+  // bottom edge of the plot instead of off the chart.
+  const baseline = Math.min(plot.y0, Math.max(plot.y1, y(0)));
   const n = spec.labels.length;
   const plotW = plot.x1 - plot.x0;
   const isBar = spec.type === 'bar';
@@ -328,11 +339,11 @@ function CartesianChart({ spec }: { spec: ChartSpec }) {
         <g key={t}>
           <line className="ai-chart-grid" x1={plot.x0} x2={plot.x1} y1={y(t)} y2={y(t)} />
           <text className="ai-chart-tick" x={plot.x0 - 6} y={y(t) + 3.5} textAnchor="end">
-            {formatValue(t)}
+            {tickLabel(t)}
           </text>
         </g>
       ))}
-      <line className="ai-chart-axis" x1={plot.x0} x2={plot.x1} y1={y(0)} y2={y(0)} />
+      <line className="ai-chart-axis" x1={plot.x0} x2={plot.x1} y1={baseline} y2={baseline} />
       {marks}
       <CategoryLabels spec={spec} plot={plot} xs={xs} band={band} />
     </svg>

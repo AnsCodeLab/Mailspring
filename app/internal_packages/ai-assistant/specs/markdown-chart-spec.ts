@@ -254,6 +254,84 @@ describe('numeric edge cases', function () {
   });
 });
 
+describe('axis labels and baseline', function () {
+  const draw = (type: string, data: number[]) => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const labels = data.map((_, i) => `p${i}`);
+    ReactDOM.render(
+      renderReply(
+        '```chart\n' + JSON.stringify({ type, labels, series: [{ name: 'x', data }] }) + '\n```'
+      ),
+      host
+    );
+    return host;
+  };
+  const tickTexts = (host: HTMLElement) =>
+    Array.from(host.querySelectorAll('text.ai-chart-tick')).map((t) => t.textContent);
+
+  for (const data of [
+    [100.001, 100.004],
+    [0.5001, 0.5004],
+    [1766620800001, 1766620800004],
+  ]) {
+    it(`labels every tick of a narrow range ${JSON.stringify(data)} distinctly`, function () {
+      const host = draw('line', data);
+      const ticks = tickTexts(host);
+      expect(ticks.length).toBeGreaterThan(2);
+      expect(new Set(ticks).size).toBe(ticks.length);
+      expect(ticks).toContain(String(data[0]));
+      expect(ticks).toContain(String(data[1]));
+      ReactDOM.unmountComponentAtNode(host);
+      host.remove();
+    });
+  }
+
+  it('keeps ordinary labels short', function () {
+    const host = draw('bar', [3, 7, 2]);
+    expect(tickTexts(host)).toEqual(['0', '2', '4', '6', '8']);
+    ReactDOM.unmountComponentAtNode(host);
+    host.remove();
+  });
+
+  it('tells apart tooltip values that differ in later digits', function () {
+    const host = draw('line', [100.001, 100.004]);
+    const tips = Array.from(host.querySelectorAll('circle > title')).map((t) => t.textContent);
+    expect(tips).toEqual(['x, p0: 100.001', 'x, p1: 100.004']);
+    ReactDOM.unmountComponentAtNode(host);
+    host.remove();
+  });
+
+  it('draws the axis line inside the plot when the values are far from zero', function () {
+    const host = draw('line', [90, 100, 95]);
+    const axis = host.querySelector('line.ai-chart-axis');
+    const viewBox = host.querySelector('svg').getAttribute('viewBox').split(' ').map(Number);
+    const y = Number(axis.getAttribute('y1'));
+    expect(axis.getAttribute('y2')).toBe(axis.getAttribute('y1'));
+    expect(y).toBeGreaterThan(0);
+    expect(y).toBeLessThan(viewBox[3]);
+    const grid = Array.from(host.querySelectorAll('line.ai-chart-grid')).map((l) =>
+      Number(l.getAttribute('y1'))
+    );
+    expect(y).toBe(Math.max(...grid));
+    ReactDOM.unmountComponentAtNode(host);
+    host.remove();
+  });
+
+  it('keeps the zero line where it is when zero is in range', function () {
+    const host = draw('bar', [-2, 5]);
+    const axis = host.querySelector('line.ai-chart-axis');
+    const grid = Array.from(host.querySelectorAll('line.ai-chart-grid')).map((l) =>
+      Number(l.getAttribute('y1'))
+    );
+    const y = Number(axis.getAttribute('y1'));
+    expect(y).toBeLessThan(Math.max(...grid));
+    expect(y).toBeGreaterThan(Math.min(...grid));
+    ReactDOM.unmountComponentAtNode(host);
+    host.remove();
+  });
+});
+
 describe('chart rendering', function () {
   const hosts: HTMLElement[] = [];
   const mountChart = (body: object | string, opts?: { streaming?: boolean }) => {

@@ -181,11 +181,15 @@ function TableBlock({ table }: { table: Tokens.Table }) {
   );
 }
 
+// Rendered inside the item's first paragraph so a loose item keeps it on the label's line.
+const checkbox = (item: Tokens.ListItem) => (
+  <input key="task" type="checkbox" checked={!!item.checked} disabled readOnly />
+);
+
 function renderListItem(item: Tokens.ListItem, key: number, live: boolean): React.ReactNode {
   return (
     <li key={key} className={item.task ? 'ai-md-task' : undefined}>
-      {item.task && <input type="checkbox" checked={!!item.checked} disabled readOnly />}
-      {renderBlocks(item.tokens, live, item.loose)}
+      {renderBlocks(item.tokens, live, item.loose, item.task ? checkbox(item) : undefined)}
     </li>
   );
 }
@@ -193,12 +197,25 @@ function renderListItem(item: Tokens.ListItem, key: number, live: boolean): Reac
 // Inside a list item marked emits `text` tokens where a paragraph would be. A tight item with
 // one text run stays inline in its <li>; a loose item, or one with several text runs, needs
 // real paragraphs or they run together.
-function renderBlocks(tokens: Token[], live: boolean, loose = false): React.ReactNode[] {
+function renderBlocks(
+  tokens: Token[],
+  live: boolean,
+  loose = false,
+  lead?: React.ReactNode
+): React.ReactNode[] {
   const blocks = tokens.filter((t) => t.type !== 'space' && t.type !== 'def');
   const paragraphs = loose || blocks.filter((t) => t.type === 'text').length > 1;
-  return blocks.map((t, i) =>
-    renderBlock(t, live && i === blocks.length - 1, i, paragraphs && t.type === 'text')
+  const rendered = blocks.map((t, i) =>
+    renderBlock(
+      t,
+      live && i === blocks.length - 1,
+      i,
+      paragraphs && t.type === 'text',
+      i === 0 ? lead : undefined
+    )
   );
+  const leadFits = blocks[0] && (blocks[0].type === 'paragraph' || blocks[0].type === 'text');
+  return lead && !leadFits ? [lead, ...rendered] : rendered;
 }
 
 // `live` marks the token the reply is currently being written into.
@@ -206,13 +223,15 @@ function renderBlock(
   token: Token,
   live: boolean,
   key: number,
-  textAsParagraph = false
+  textAsParagraph = false,
+  lead?: React.ReactNode
 ): React.ReactNode {
   const inner = (token as Tokens.Generic).tokens as Token[] | undefined;
   switch (token.type) {
     case 'paragraph':
       return (
         <p key={key}>
+          {lead}
           {renderInline(inner)}
           {live && <Cursor />}
         </p>
@@ -220,6 +239,7 @@ function renderBlock(
     case 'text': {
       const content = (
         <>
+          {lead}
           {inner ? renderInline(inner) : decodeEntities((token as Tokens.Text).text)}
           {live && <Cursor />}
         </>

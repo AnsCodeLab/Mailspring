@@ -63,6 +63,26 @@ describe('renderReply', function () {
       expect(host.querySelectorAll('li')[0].textContent).toBe('one');
     });
 
+    it('keeps the checkbox of a loose task item inside its first paragraph', function () {
+      const host = mount('- [x] a\n\n- [ ] b');
+      const items = Array.from(host.querySelectorAll('li.ai-md-task'));
+      expect(items.length).toBe(2);
+      for (const li of items) {
+        expect(li.querySelector(':scope > input')).toBeNull();
+        expect(li.querySelector(':scope > p > input[type=checkbox]')).not.toBeNull();
+      }
+      expect(items[0].querySelector('p').textContent).toBe('a');
+      expect((items[0].querySelector('input') as HTMLInputElement).checked).toBe(true);
+      expect((items[1].querySelector('input') as HTMLInputElement).checked).toBe(false);
+    });
+
+    it('keeps the checkbox of a tight task item next to its text', function () {
+      const host = mount('- [x] only');
+      const li = host.querySelector('li.ai-md-task');
+      expect(li.firstElementChild.tagName).toBe('INPUT');
+      expect(li.textContent).toBe('only');
+    });
+
     it('renders nested lists and task lists', function () {
       const host = mount('- parent\n  - child\n- [x] done\n- [ ] todo');
       expect(host.querySelectorAll('ul ul > li').length).toBe(1);
