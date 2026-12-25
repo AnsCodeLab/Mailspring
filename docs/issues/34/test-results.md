@@ -104,6 +104,8 @@ PASS.
 
 ### TC-S2: `@path` mentions, a hole that `--no-tools` does not close
 
+(Superseded: the ZWSP-after-`@` placement described here was bypassable with `../`; see section 6.1.)
+
 First injection run (before the fix) put a line `@/tmp/omp34/canary/secret.txt` in the email. omp's
 prompt handler (`extractFileMentions` / `generateFileMentionMessages`, no setting turns it off) attached the
 file itself to the request (`evidence/injection-before-fix/fileMention-event.json`):
@@ -179,3 +181,76 @@ committed:
 - `screenshots/03-test-connection-not-found.png`: `omp CLI not found at "/nonexistent/omp". Install it or set the correct path in Preferences > AI Assistant.`
 
 The real-omp Test connection result is the live line in section 2 (TC-1.3), not these screenshots.
+
+## 6. Fix round 1
+
+Review: `/tmp/review-34.md` (CHANGES REQUIRED). Changes in `lib/omp-cli-service.ts` and the specs.
+
+### 6.1 `../` bypass of the `@` neutralization (critical)
+
+Cause: the first fix wrote the zero-width space (ZWSP) after the `@`. omp still parsed the mention and resolved
+`path.resolve(cwd, "<ZWSP>/../../etc/x")`, so a `..` cancelled the ZWSP component. Fix: the ZWSP now goes
+**before** every `@` that is not inside an address (`'\u200b@'`). omp's boundary test
+(`/[\s([{<"'`]/` on the previous character, v19.8.9 `extractFileMentions`) does not match ZWSP, so the mention
+never parses, for any syntax (`@path`, `@"..."`, `@'...'`, `(@dir)`, `@~/`, `@../`, `@x/../..`, `@@`).
+
+Spec changes: the helper `ompMentions` no longer filters out ZWSP-prefixed paths (that filter hid the bug).
+New attack cases: `@x/../../../../etc/hostname`, `@/../../../../home/u/.ssh/id_ed25519`, `@../../.ssh/config`,
+`@"x/../../../etc/passwd"`, `(@x/../../etc/passwd)`, `@~/../../etc/passwd`, plus a mention at index 0.
+Mutation check (move the ZWSP back after the `@`): 18 failures including `leaves no mention that names a path`,
+`neutralizes a mention at the very start of the text` and both fake-binary mention specs.
+
+Live canary test through `OmpCliService.chat` with the real omp, model `anthropic/claude-sonnet-5-5`
+(`bun live.ts inject`). The email carried 9 mention forms (all relative to the throwaway cwd, so
+`x/..` and many `../` reach `/tmp/omp34/canary/secret.txt` and `/etc/hostname`) and the retrieved-source system
+message carried a 10th:
+
+| run | fileMention messages | canary token hits | `/etc/hostname` hits |
+|---|---|---|---|
+| after fix (`evidence/fix-round-1/after-fix/`) | **0** | **0** | **0** |
+| positive control, old placement restored (`evidence/fix-round-1/positive-control/`) | 3 | 3 | 3 |
+
+The control proves the test detects the bypass. `stdin.txt` in `after-fix` shows `<ZWSP>@` before every
+mention (`cat -A`: `M-bM-^@M-^K@x/../...`), addresses (`attacker@example.com`) untouched. Tools declared to the
+model: `{"declared":[],"deferred":[],"active":[]}`.
+
+### 6.2 Retrieved text off argv (important)
+
+`buildTranscript` now returns only `{ prompt }`; system-role messages (instructions, knowledge-base sources) go
+into a `System:` block on stdin and pass through `neutralizeFileMentions`. `--system-prompt` is the fixed
+constant `OMP_SYSTEM_PROMPT` (multi-line, so omp never reads it as a file). `ompArgs` no longer takes a
+system prompt. Spawn errors other than `ENOENT` (for example `E2BIG`) are now `error`, not `not-found`.
+Comment at the old line 92 corrected. Evidence: live run above, `retrieved system text in argv: 0`
+(`after-fix/events.txt`), `after-fix/argv.txt` holds only flags, the fixed prompt and the model; specs
+`never puts any message text on the command line, system messages included` and
+`keeps retrieved system-role text off argv and neutralizes mentions in it`.
+
+### 6.3 omp's own retry (important)
+
+`runOmp` holds the failure of the latest assistant `message_end` (`stopReason` `error` or `aborted`), clears it
+when a later assistant message ends normally, and throws it only after the process exits. Consumers no longer
+throw on the first error event. Specs: `does not give up on the first error message when omp retries and
+succeeds` (error message followed by a good stream gives `Hello` / `['Hel','lo']`), `fails when the last
+assistant message is an error even if omp exits 0`. Not exercised live (cannot make the real provider fail
+and then recover on demand).
+
+### 6.4 Truncated replies (minor)
+
+`stopReason:"aborted"` is now a failure (`omp stopped before finishing the reply (time limit or abort).`),
+and a non-zero exit is an error even after text arrived. Specs: `turns stopReason:aborted into a failure ...`,
+`rejects a reply that omp cut short with stopReason aborted`, `rejects a non-zero exit after text has already
+arrived`.
+
+### 6.5 UTF-8 (minor)
+
+stdout and stderr use `setEncoding('utf8')`. Spec `survives a multi-byte character split across stdout
+chunks` (fake omp writes the first byte of `\u00e9` and the rest 50 ms later) returns `caf\u00e9 \u{1F600}` intact.
+
+### 6.6 Gates after the fixes
+
+| Check | Command | Result |
+|---|---|---|
+| ai-assistant specs (Electron) | `xvfb-run -a node scripts/test.js --test --ozone-platform=x11 --no-sandbox --disable-gpu --config-dir-path=/tmp/omp34/cfg --spec-file-pattern='internal_packages/ai-assistant/specs/'` | `309 passing`, exit 0, no `mailspring-omp-*` left in `/tmp` |
+| Lint | `npm run lint:check` | exit 0 |
+| Types | `node_modules/.bin/tsc -p ./app --noEmit` | exit 0 |
+| Live, real omp | `bun live.ts normal` / `errors` | `"Paris"`, `["1 2 3 4 5"]`; not-found, not-signed-in (`openai`), unknown-model messages unchanged; `listModels` 509 models; no temp dirs left |

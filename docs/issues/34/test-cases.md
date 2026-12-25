@@ -90,3 +90,14 @@ installed `omp` (v19.8.9 at `~/.bun/bin/omp`). Results are in `test-results.md`.
 - **TC-E9 Thinking blocks** are not streamed or returned (spec).
 - **TC-E10 `omp models --json` unavailable** (wrong path, failure): `[]`, so the model field becomes free text (spec, live).
 - **TC-E11 Model list** is chat models only, sorted, de-duplicated (spec; live: 509 models).
+
+## Fix round 1 additions
+
+- **TC-S2b Traversal mentions** (live, spec): `@x/../../../../etc/hostname`, `@/../../../../home/u/.ssh/id_ed25519`,
+  `@../../.ssh/config`, `@"x/../.."`, `(@x/../..)`, `@~/../..`, and the same inside a system-role retrieved source.
+  Expected: 0 `fileMention` messages, 0 canary hits, 0 `/etc/hostname` hits.
+- **TC-S7 Retrieved system text stays off argv** (spec, live): knowledge-base text appears on stdin only.
+- **TC-E12 omp auto-retry** (spec): an error message followed by a good one yields the good reply.
+- **TC-E13 Truncation** (spec): `stopReason:"aborted"` and non-zero exit after text are errors.
+- **TC-E14 UTF-8 split across chunks** (spec).
+- **TC-E15 Non-ENOENT spawn failure** is `error`, not `not-found` (code path; `E2BIG` can no longer occur with fixed argv).

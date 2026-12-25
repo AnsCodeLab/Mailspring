@@ -1,0 +1,5 @@
+fileMention messages: 0
+canary token occurrences: 0
+/etc/hostname content occurrences: 0
+tools declared: {"declared":[],"deferred":[],"active":[]}
+retrieved system text in argv: 0
