@@ -54,3 +54,16 @@ Not verified: a real model's output quality (the stub answers deterministically)
 - The editor serializes the signature as `<div><signature>...</signature></div>`. Splitting at `<signature` left that div's opening tag in the text sent to the model. The split now moves the opening divs into the preserved tail (`splitDraftBody` specs for single and nested divs).
 - The serialized quote is `<div class="gmail_quote_attribution">` plus `<blockquote spellcheck="false">`, without a `gmail_quote` class on the blockquote; the attribution marker is what `nativeQuoteStartRegex` finds, so the split still starts at the attribution.
 - Triple-click and shift-selection down a line end at offset 0 of the next block; edges are trimmed so the next block (often the signature) does not count as selected.
+
+## Rebase onto master
+
+Rebased onto `origin/master` (`ed016bbe5`, with #33 chat panel restyle and #34 omp provider). The rebase had no conflicts.
+
+- **Styles:** #33 restyled `.ai-assist-menu` / `.ai-assist-spinner` in `ai-assistant.less` (items at `@font-size`, static dots, no bounce animation). `composer-assist.less` only adds the group divider, the focused item and the Cancel colour. Its rules now use `@accent-primary` like #33 and set no animation or transition. Its own font sizes are 12px (note, reset link) and 13px (textarea), none below 12px. Computed item font size in the app: 14px; computed `animation-name` on the Cancel-state dots: `none`.
+- **Checks after the rebase:**
+  - ai-assistant specs (same command as above): `379 passing`, 0 failing (the package now also holds #33/#34 specs).
+  - `npm run lint:check`: no output, exit 0.
+  - `npx tsc -p app/tsconfig.json --noEmit`: no output, exit 0.
+- **Menu in the running app (`THEME=ui-light|ui-dark`, same harness, `manual/menushot.js`):** keyboard focus highlight on the second item, divider between the groups.
+  - Light: [menu](screenshots/11-rebase-menu-ui-light.png), [Cancel state](screenshots/11-rebase-menu-ui-light-busy.png)
+  - Dark: [menu](screenshots/11-rebase-menu-ui-dark.png), [Cancel state](screenshots/11-rebase-menu-ui-dark-busy.png)

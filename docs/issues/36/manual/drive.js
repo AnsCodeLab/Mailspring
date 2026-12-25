@@ -16,7 +16,7 @@ const CONFIG = {
     }],
     'ai-assistant': { enabled: true, provider: 'api', endpoint: 'http://127.0.0.1:18436/v1', model: 'stub', privacyNoticeAccepted: true },
     env: 'production',
-    core: { themes: ['ui-light'], whatsNew: { seen: '2.0' } },
+    core: { theme: process.env.THEME || 'ui-light', whatsNew: { seen: '2.0' } },
   },
 };
 
