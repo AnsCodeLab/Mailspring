@@ -2,7 +2,7 @@
 
 ## Commands
 
-- Specs: `xvfb-run -a node scripts/test.js --test --ozone-platform=x11 --no-sandbox --disable-gpu --config-dir-path=/tmp/ms44/cfg --spec-file-pattern='internal_packages/(ai-assistant|preferences)/specs/'`: **644 passing, 0 failing** (includes the 3 new #45 specs and the 5 new layout specs).
+- Specs: `xvfb-run -a node scripts/test.js --test --ozone-platform=x11 --no-sandbox --disable-gpu --config-dir-path=/tmp/ms44/cfg --spec-file-pattern='internal_packages/(ai-assistant|preferences)/specs/'`: **659 passing, 0 failing** after the review fixes (was 644 before; see Review round).
 - `npm run lint:check`: no output (pass).
 - `npx tsc -p ./app --noEmit`: no output (pass).
 - `npx prettier --check` on the files I changed: clean. `app/internal_packages/ai-assistant/package.json` is flagged, and I did not touch it.
@@ -37,3 +37,16 @@ Compared with the Shortcuts tab: boxed groups, label left and control right, hin
 ## Environment note
 
 The worktree's own `app/mailsync` wrapper exits 2 on migrate (relative `app/icu-tzdata` lookup), so the spec and screenshot runs use a gitignored wrapper that execs the main checkout's engine. Not committed.
+
+## Review round (code review fixes)
+
+- Specs: 659 passing, 0 failing. `npm run lint:check` and `npx tsc -p ./app --noEmit`: no output (pass).
+- Reset to defaults row now has the label "Default values", so the hint no longer overlaps the button.
+- Model rows: `.settings-row-main:has(> .ai-prefs-refresh) > .settings-row-label { margin-right: auto; }` puts the select and Refresh together at the right edge for the API and all five CLI transports.
+- RAG mode switcher: the selected segment uses `background: color-mix(in srgb, @accent-primary 16%, transparent)`, `color: @text-color`, border `@accent-primary`. I read every `ui-*` theme's variables: in ui-taiga `@text-color-inverse` and `@accent-primary` both resolve to `@taiga-light` without an OS accent, and `@white` is `#0a0a0a` in ui-dark, so no "text on accent" variable is safe in every theme. `@text-color` always contrasts with the theme's own background, and a 16% tint of the accent keeps that background close to it. Checked visually in ui-light, ui-dark and ui-taiga (`after-ui-taiga.png`, `after-ui-taiga-autotune.png`).
+- Key fields (chat `KEY_API` and web search `KEY_WEBSEARCH_API`): blur saves only if the user edited the field since it was loaded or last saved (`_editedKeys`); a late load never overwrites typed text. `key-spec` covers, for both fields: loaded value shown, focus/blur without typing writes nothing, blur before the key has loaded writes nothing and the key still appears afterwards, editing saves, clearing deletes.
+- Web search API key and chat API key share a `flex: 0 1 220px` width in LESS.
+- Specs no longer reach the network: `AIService.listModels` is stubbed and `window.fetch` is a spy asserted never called in `afterEach` (both spec files).
+- New specs: five CLI transports write only their own path and model keys; knowledge base (also `Indexer.start` once ready), trash and archive switches in both directions; Prioritize speed re-runs `Indexer.corpusStats`.
+- The two history-style comments were reworded.
+- Behavior change from the dirty flag: focusing and blurring a key field without typing no longer rewrites the same value to the keychain.

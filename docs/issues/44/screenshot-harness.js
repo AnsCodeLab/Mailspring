@@ -85,7 +85,7 @@ process.stdin.on('end', () => process.stdout.write(JSON.stringify({type:'message
     });
     await win.locator('.container-ai-assistant').waitFor({ timeout: 20000 });
     await sleep(1500);
-    // Before #44 the advanced section is a <details>; after it is a button in the RAG box.
+    // The advanced section is either a <details> or a button, depending on the build captured.
     const advanced = win.locator('.container-ai-assistant button', { hasText: 'Show advanced settings' });
     if (await advanced.count()) await advanced.click();
     else await win.evaluate(() => document.querySelectorAll('.container-ai-assistant details').forEach((d) => (d.open = true)));
