@@ -26,6 +26,20 @@ describe('buildChatPrompt', () => {
     expect(msgs[0].role).toBe('system');
     expect(msgs[0].content).toContain(GROUNDED_SYSTEM.slice(0, 20));
   });
+  it('tells the model about tables and the exact chart block schema', () => {
+    const [system] = buildChatPrompt({
+      question: 'hi',
+      threadMessages: [],
+      history: [],
+      retrieved: [],
+    });
+    expect(system.content).toContain('Markdown table');
+    expect(system.content).toContain('```chart');
+    expect(system.content).toContain('"labels"');
+    expect(system.content).toContain('"series"');
+    expect(system.content).toContain('"bar", "line", "area" or "pie"');
+    expect(system.content).toContain('never include images');
+  });
   it('labels retrieved sources with ids the model can cite', () => {
     const msgs = buildChatPrompt({
       question: 'q',
@@ -55,7 +69,7 @@ describe('buildChatPrompt', () => {
       retrieved: [big],
       budgetChars: 500,
     });
-    expect(msgs.map((m) => m.content).join('').length).toBeLessThan(4000);
+    expect(msgs.map((m) => m.content).join('').length).toBeLessThan(6000);
   });
   it('bounds total size even with long history', () => {
     const history = Array.from({ length: 50 }, () => ({
@@ -69,7 +83,7 @@ describe('buildChatPrompt', () => {
       retrieved: [],
       budgetChars: 2000,
     });
-    expect(msgs.map((m) => m.content).join('').length).toBeLessThan(4000);
+    expect(msgs.map((m) => m.content).join('').length).toBeLessThan(6000);
   });
 });
 
