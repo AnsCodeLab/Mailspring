@@ -404,7 +404,8 @@ export const OmpCliService = {
       // appending omp's retry to it would splice two answers together. Fail instead; only an
       // attempt that produced no text can be silently replaced by its retry (runOmp holds that
       // failure until the process exits).
-      if (failure && yieldedThisAttempt) throw failure;
+      // The user's own cancel makes omp report "aborted"; that must stay an AbortError.
+      if (failure && yieldedThisAttempt) throw signal?.aborted ? abortError() : failure;
       if (ev.type === 'message_end' && ev.message?.role === 'assistant') yieldedThisAttempt = false;
       const text = assistantReply(ev);
       if (text !== null) reply = text;

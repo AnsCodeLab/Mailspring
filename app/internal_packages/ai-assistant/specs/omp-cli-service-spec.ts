@@ -122,6 +122,21 @@ const NO_API_KEY_STDERR = [
 const MODEL_NOT_FOUND_STDERR =
   'Model "nosuchmodel-xyz" not found\n\nRun `omp models find <pattern>` to search, or `omp models` to list all.\n';
 
+const PARTIAL_DELTA_LINE = JSON.stringify({
+  type: 'message_update',
+  assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'Partial ' },
+});
+
+// What omp prints when it is terminated mid-reply.
+const ABORTED_LINE = JSON.stringify({
+  type: 'message_end',
+  message: {
+    role: 'assistant',
+    content: [{ type: 'text', text: 'Partial ' }],
+    stopReason: 'aborted',
+  },
+});
+
 const LOCKDOWN_FLAGS = [
   '-p',
   '--no-tools',
@@ -436,6 +451,8 @@ describe('omp-cli-service', () => {
       stderr?: string;
       code?: number;
       hang?: boolean;
+      // Streams a delta, then on SIGTERM prints an aborted message_end like a cancelled omp.
+      termReply?: boolean;
       split?: boolean;
     }) {
       fs.writeFileSync(path.join(dir, 'out'), opts.stdout || '');
@@ -449,9 +466,19 @@ const cfg = argv[argv.indexOf('--config') + 1];
 let stdin = '';
 process.stdin.on('data', (d) => (stdin += d));
 process.stdin.on('end', () => {
+  if (${JSON.stringify(!!opts.termReply)}) {
+    process.on('SIGTERM', () => {
+      process.stdout.write(${JSON.stringify(ABORTED_LINE)} + '\\n', () => process.exit(143));
+    });
+  }
   fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify({
     argv, cwd: process.cwd(), stdin, overlay: fs.readFileSync(cfg, 'utf8'),
   }));
+  if (${JSON.stringify(!!opts.termReply)}) {
+    process.stdout.write(${JSON.stringify(PARTIAL_DELTA_LINE)} + '\\n');
+    setInterval(() => {}, 1000);
+    return;
+  }
   if (${JSON.stringify(!!opts.hang)}) { setInterval(() => {}, 1000); return; }
   process.stderr.write(fs.readFileSync(${JSON.stringify(path.join(dir, 'err'))}));
   const out = fs.readFileSync(${JSON.stringify(path.join(dir, 'out'))});
@@ -761,6 +788,44 @@ process.stdin.on('end', () => {
       }
       expect(err && err.name).toBe('AbortError');
       expect(fs.existsSync(cwd)).toBe(false);
+    });
+
+    // Cancel in the chat panel SIGTERMs omp, which reports stopReason "aborted". The user's own
+    // cancel must surface as AbortError (the panel ignores it and keeps the partial text), not
+    // as an omp failure.
+    it('chatStream reports AbortError, not an omp failure, when the user cancels mid-reply', async () => {
+      installFake({ termReply: true });
+      const ctl = new AbortController();
+      const parts: string[] = [];
+      let err: any;
+      try {
+        for await (const t of OmpCliService.chatStream({ messages, signal: ctl.signal })) {
+          parts.push(t);
+          ctl.abort();
+        }
+      } catch (e) {
+        err = e;
+      }
+      expect(parts).toEqual(['Partial ']);
+      expect(err && err.name).toBe('AbortError');
+    });
+
+    it('chat reports AbortError, not an omp failure, when the user cancels mid-reply', async () => {
+      installFake({ termReply: true });
+      const ctl = new AbortController();
+      const run = OmpCliService.chat({ messages, signal: ctl.signal });
+      const started = performance.now();
+      while (!fs.existsSync(record) && performance.now() - started < 4000) {
+        await new Promise((r) => setImmediate(r));
+      }
+      ctl.abort();
+      let err: any;
+      try {
+        await run;
+      } catch (e) {
+        err = e;
+      }
+      expect(err && err.name).toBe('AbortError');
     });
 
     it('testConnection reports ok when omp replies', async () => {
