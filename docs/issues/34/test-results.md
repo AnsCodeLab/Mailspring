@@ -280,3 +280,26 @@ Also removed the stray `docs/issues/34/.fuse_hidden0005359c00000003` (stale copy
 | ai-assistant specs (Electron) | `xvfb-run -a node scripts/test.js --test --ozone-platform=x11 --no-sandbox --disable-gpu --config-dir-path=/tmp/omp34/cfg --spec-file-pattern='internal_packages/ai-assistant/specs/'` | `311 passing`, exit 0 |
 | Lint | `npm run lint:check` | exit 0 |
 | Types | `node_modules/.bin/tsc -p ./app --noEmit` | exit 0 |
+
+## 8. Fix round 3
+
+Re-review finding N2: Cancel in the chat panel SIGTERMs omp, which then prints a `stopReason:"aborted"`
+assistant message. The round 2 early throw in `chatStream` fired before the abort check, so the panel got
+`omp stopped before finishing the reply` instead of `AbortError` (the panel ignores only `AbortError`) and
+the partial text was wiped.
+
+Fix (`chatStream`): `if (failure && yieldedThisAttempt) throw signal?.aborted ? abortError() : failure;`.
+`chat()` and the at-exit path already checked `signal.aborted` before the held failure.
+
+New specs (fake omp streams `Partial `, and on SIGTERM prints an `aborted` message_end and exits 143):
+- `chatStream reports AbortError, not an omp failure, when the user cancels mid-reply` (also asserts the
+  partial text `['Partial ']` was delivered).
+- `chat reports AbortError, not an omp failure, when the user cancels mid-reply`.
+Mutation check (drop the abort priority): the chatStream spec fails; the chat spec stays green because the
+at-exit path already had the right order.
+
+| Check | Command | Result |
+|---|---|---|
+| ai-assistant specs (Electron) | `xvfb-run -a node scripts/test.js --test --ozone-platform=x11 --no-sandbox --disable-gpu --config-dir-path=/tmp/omp34/cfg --spec-file-pattern='internal_packages/ai-assistant/specs/'` | `313 passing`, exit 0 |
+| Lint | `npm run lint:check` | exit 0 |
+| Types | `node_modules/.bin/tsc -p ./app --noEmit` | exit 0 |
