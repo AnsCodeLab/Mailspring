@@ -99,3 +99,13 @@ Checks: ai-assistant specs `420 passing`, 0 failing (same command as above); `np
 | c | `htmlToText` decodes numeric (`&#x27;`, `&#39;`) and named entities in one pass | specs: notes reach the model as `I'll come & bring Tom's "gift" <3`; an apostrophe re-encoded by the editor does not trigger the "changed" check |
 
 Playwright (dark theme, `manual/scenario-output-round2.log`): all earlier checks unchanged (tails byte-identical, cancel by click and Escape, list word and two-item selections, Preferences); new `LIST3` (`item one/two/three` shortened to two items) and `PARAS` (three paragraphs to two).
+
+## Rebase onto master (after #37)
+
+Rebased onto `origin/master` (`e36314e28`, with #37 rich chat replies). The rebase had no conflicts: #37's `prompts.ts` formatting section sits in `buildChatPrompt`, away from the composer builders.
+
+The worktree now has its own `app/node_modules` (copied from `Mailspring-merge`, plus `marked` and `highlight.js` installed with `--no-save`, nothing tracked changed).
+
+- ai-assistant specs (same command as above): `536 passing`, 0 failing (the package now also holds #33, #34 and #37 specs).
+- `npx tsc -p app/tsconfig.json --noEmit`: no output, exit 0.
+- `npm run lint:check`: no output, exit 0.
