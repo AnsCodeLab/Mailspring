@@ -76,4 +76,75 @@ describe('composer selection', () => {
     expect(replaceSnapshot(session, snapshot, '<b>bold</b>')).toBe(false);
     expect(bodyHtml()).toBe(before);
   });
+
+  describe('structure', () => {
+    const LIST_BODY =
+      '<div>Hello brave world</div><ul><li>item one</li><li>item two</li><li>item three</li></ul>';
+    const firstBlockText = () => editor.value.document.getBlocks().first().text;
+    const itemTexts = () =>
+      editor.value.document
+        .getBlocks()
+        .toArray()
+        .filter((b) => b.type !== 'div')
+        .map((b) => b.text);
+    const load = (html: string) => {
+      editor = new Editor({ value: ComposerSupport.Conversion.convertFromHTML(html) });
+      session = { _mountedEditor: editor, applyMountedEditorValue: jasmine.createSpy('apply') };
+    };
+
+    it('keeps the spaces around the replaced word when the selection includes one', () => {
+      select('Hello', 6, 'Hello', 12); // "brave "
+      const snapshot = snapshotSelection(session);
+      expect(snapshot.text).toBe('brave');
+      replaceSnapshot(session, snapshot, '<div>BOLD</div>');
+      expect(firstBlockText()).toBe('Hello BOLD world');
+    });
+
+    it('keeps spaces when the selection starts on one', () => {
+      select('Hello', 5, 'Hello', 11); // " brave"
+      const snapshot = snapshotSelection(session);
+      replaceSnapshot(session, snapshot, '<div>BOLD</div>');
+      expect(firstBlockText()).toBe('Hello BOLD world');
+    });
+
+    it('replaces a word inside a list item without nesting a list', () => {
+      load(LIST_BODY);
+      select('item one', 5, 'item one', 8); // "one"
+      const snapshot = snapshotSelection(session);
+      expect(snapshot.text).toBe('one');
+      replaceSnapshot(session, snapshot, '<ul><li>ONE</li></ul>');
+      const html = ComposerSupport.Conversion.convertToHTML(editor.value);
+      expect(itemTexts()).toEqual(['item ONE', 'item two', 'item three']);
+      expect((html.match(/<ul/g) || []).length).toBe(1);
+    });
+
+    it('replaces two whole list items by two items, not an empty bullet with a nested list', () => {
+      load(LIST_BODY);
+      select('item one', 0, 'item two', 8);
+      const snapshot = snapshotSelection(session);
+      replaceSnapshot(session, snapshot, '<ul><li>First</li><li>Second</li></ul>');
+      const html = ComposerSupport.Conversion.convertToHTML(editor.value);
+      expect(itemTexts()).toEqual(['First', 'Second', 'item three']);
+      expect((html.match(/<ul/g) || []).length).toBe(1);
+      expect((html.match(/<li/g) || []).length).toBe(3);
+    });
+
+    it('merges the result into the first block when the block counts differ', () => {
+      load(LIST_BODY);
+      select('item one', 0, 'item two', 8);
+      const snapshot = snapshotSelection(session);
+      replaceSnapshot(session, snapshot, '<div>Only one result block</div>');
+      expect(itemTexts()).toEqual(['Only one result block', 'item three']);
+    });
+
+    it('is undone in one step', () => {
+      const before = ComposerSupport.Conversion.convertToHTML(editor.value);
+      select('Hello', 6, 'Hello', 11);
+      const snapshot = snapshotSelection(session);
+      replaceSnapshot(session, snapshot, '<b>bold</b>');
+      expect(ComposerSupport.Conversion.convertToHTML(editor.value)).not.toBe(before);
+      editor.undo();
+      expect(ComposerSupport.Conversion.convertToHTML(editor.value)).toBe(before);
+    });
+  });
 });

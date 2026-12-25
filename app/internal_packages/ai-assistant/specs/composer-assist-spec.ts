@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom';
-import { DatabaseStore } from 'mailspring-exports';
+import { Contact, DatabaseStore, DraftFactory, localized, Message } from 'mailspring-exports';
+import { wrapPlaintext } from '../../../src/components/composer-editor/plaintext';
 import AIComposerAssist, { runComposerCommand, splitDraftBody } from '../lib/composer-assist';
 import { AIService } from '../lib/ai-service';
 import { DEFAULT_COMPOSER_INSTRUCTIONS } from '../lib/config';
@@ -86,19 +87,45 @@ describe('splitDraftBody', () => {
     expect(splitDraftBody(noQuote).tail).toBe('</div>');
   });
 
-  describe('plaintext', () => {
-    const quoted = 'On Jan 1 2026, Bob <bob@example.com> wrote:\n> Can you come?\n> Friday';
+  it('treats a top-level blockquote as the quote when the attribution is gone', () => {
+    // The editor's serialization writes the quote as a bare blockquote
+    const bare = '<br/><blockquote spellcheck="false"><div>old words</div></blockquote>';
+    const { own, tail } = splitDraftBody(`${OWN}${bare}`);
+    expect(own).toBe(OWN);
+    expect(tail).toBe(bare);
+  });
 
-    it('splits at the attribution line', () => {
-      const body = `Thanks!\n\nSee you.\n\n${quoted}`;
+  describe('plaintext', () => {
+    const bob = new Contact({ name: 'Bob', email: 'bob@example.com' });
+    const original = new Message({
+      accountId: 'a',
+      from: [bob],
+      date: new Date('2026-01-01T10:00:00Z'),
+      body: 'Can you come?\nFriday',
+      plaintext: true,
+    });
+    // What createDraft stores for a reply: the factory's quoted body, wrapped to 72 columns,
+    // with the user's text typed above it
+    const factoryReply = async (own: string) =>
+      own + wrapPlaintext(await DraftFactory.quotedReplyBody(original, false));
+
+    it('splits a real reply at the attribution, past the blank line before the quote', async () => {
+      const body = await factoryReply('Thanks!\n\nSee you.');
+      expect(body).toContain('wrote:\n\n> Can you come?');
       const { own, tail } = splitDraftBody(body, true);
       expect(own).toBe('Thanks!\n\nSee you.');
-      expect(tail).toBe(`\n\n${quoted}`);
+      expect(tail.startsWith('\n\nOn ')).toBe(true);
+      expect(tail).toContain('> Friday');
       expect(rejoin(body, true)).toBe(body);
     });
 
+    it('has no own text in a reply the user has not typed into', async () => {
+      const body = await factoryReply('');
+      expect(splitDraftBody(body, true).own).toBe('');
+    });
+
     it('includes a soft-wrapped attribution', () => {
-      const wrapped = 'On Jan 1 2026, Bob <bob@example.com>\n\u200bwrote:\n> Can you come?';
+      const wrapped = 'On Jan 1 2026, Bob <bob@example.com>\n\u200bwrote:\n\n> Can you come?';
       const { own, tail } = splitDraftBody(`Hi\n\n${wrapped}`, true);
       expect(own).toBe('Hi');
       expect(tail).toBe(`\n\n${wrapped}`);
@@ -108,6 +135,15 @@ describe('splitDraftBody', () => {
       const { own, tail } = splitDraftBody('Hi\n> quoted', true);
       expect(own).toBe('Hi');
       expect(tail).toBe('\n> quoted');
+    });
+
+    it('keeps the forwarded header block with the quoted message', () => {
+      const header = `---------- ${localized('Forwarded Message')} ---------`;
+      const forwarded = `\n\n${header}\n\nFrom: Bob <bob@example.com>\nSubject: Dinner\n\n\n> Can you come?`;
+      const body = `FYI, see below.${forwarded}`;
+      const { own, tail } = splitDraftBody(body, true);
+      expect(own).toBe('FYI, see below.');
+      expect(tail).toBe(forwarded);
     });
 
     it('treats a body without quoted lines as all own text', () => {
@@ -180,15 +216,15 @@ describe('runComposerCommand', () => {
       expect((result as { body: string }).body).toContain('<div>Fixed</div>');
     });
 
-    it('keeps paragraphs when the model answers in plain text', async () => {
-      chatAnswer = 'First line\nSecond line';
+    it('reads a rewrite answer as HTML once: an ampersand is not escaped twice', async () => {
+      chatAnswer = 'Q&amp;A, 5 &lt; 6';
       const result = await runComposerCommand({
         key: 'casual',
         draft: draftWith(),
         currentBody: () => OWN,
       });
       const body = (result as { body: string }).body;
-      expect(body).toBe('<div>First line<br/>Second line</div>');
+      expect(body).toBe('Q&amp;A, 5 &lt; 6');
     });
 
     it('sanitizes the model HTML', async () => {
@@ -199,6 +235,74 @@ describe('runComposerCommand', () => {
         currentBody: () => OWN,
       });
       expect((result as { body: string }).body).not.toContain('<script');
+    });
+
+    it('drops markup the input did not have: images, new links, quotes, forms, handlers', async () => {
+      chatAnswer =
+        '<div>Hi <img src="https://evil.test/p.png" onerror="x()"> ' +
+        '<a href="https://evil.test/go">click</a> and <a href="https://x.test">link</a></div>' +
+        '<blockquote>planted quote</blockquote><div class="gmail_quote">q</div>' +
+        '<form action="https://evil.test"><input name="a"><button>Send</button></form>' +
+        '<signature id="x">Sent from evil</signature>';
+      const result = await runComposerCommand({
+        key: 'longer',
+        draft: draftWith(),
+        currentBody: () => OWN,
+      });
+      const body = (result as { body: string }).body;
+      expect(body).not.toContain('<img');
+      expect(body).not.toContain('evil.test');
+      expect(body).not.toContain('onerror');
+      expect(body).not.toContain('<blockquote');
+      expect(body).not.toContain('<form');
+      expect(body).not.toContain('<input');
+      expect(body).not.toContain('<button');
+      expect(body).not.toContain('<signature');
+      expect(body).not.toContain('gmail_quote');
+      expect(body).toContain('click');
+      expect(body).toContain('<a href="https://x.test">link</a>');
+    });
+
+    it('applies the same restriction to a selection result', async () => {
+      chatAnswer = '<a href="https://evil.test">new</a><img src="https://evil.test/p.png">';
+      const result = await runComposerCommand({
+        key: 'shorter',
+        draft: draftWith(),
+        currentBody: () => OWN,
+        selection: { html: '<b>old</b>' },
+      });
+      expect(result).toEqual({ selectionHtml: 'new' });
+    });
+
+    it('does not overwrite text typed into the draft while the model worked', async () => {
+      chatAnswer = '<div>Short</div>';
+      let calls = 0;
+      let error: Error | null = null;
+      try {
+        await runComposerCommand({
+          key: 'shorter',
+          draft: draftWith(),
+          currentBody: () =>
+            calls++ === 0
+              ? REPLY_BODY
+              : `<div>${OWN}plus a new sentence</div>${REPLY_BODY.slice(OWN.length)}`,
+        });
+      } catch (err) {
+        error = err as Error;
+      }
+      expect(error.message).toContain('changed while the AI was working');
+    });
+
+    it('is not fooled by the editor re-serializing the same text', async () => {
+      chatAnswer = '<div>Short</div>';
+      let calls = 0;
+      const result = await runComposerCommand({
+        key: 'shorter',
+        draft: draftWith(),
+        currentBody: () =>
+          calls++ === 0 ? REPLY_BODY : `<div style="font-family: sans-serif;">${REPLY_BODY}</div>`,
+      });
+      expect((result as { body: string }).body).toContain('<div>Short</div>');
     });
 
     it('sends only the selection when one is given, and returns just that fragment', async () => {
@@ -277,7 +381,7 @@ describe('runComposerCommand', () => {
   });
 
   describe('plaintext drafts', () => {
-    const attribution = 'On Jan 1 2026, Bob <bob@example.com> wrote:\n> Can you come?';
+    const attribution = 'On Jan 1 2026, Bob <bob@example.com> wrote:\n\n> Can you come?';
 
     it('rewrites as text and leaves the quoted lines untouched', async () => {
       chatAnswer = 'Hello world';
@@ -290,6 +394,34 @@ describe('runComposerCommand', () => {
       expect((result as { body: string }).body).toBe(`Hello world\n\n${attribution}`);
       expect(chat.args.messages[0].content).toContain('Output only the rewritten text');
       expect(userContent().join('\n')).not.toContain('Can you come?');
+      expect(userContent().join('\n')).not.toContain('wrote:');
+    });
+
+    it('keeps an address in angle brackets in a plaintext answer', async () => {
+      chatAnswer = 'Write to Bob <bob@example.com> & Q&amp;A';
+      const result = await runComposerCommand({
+        key: 'rewrite',
+        draft: draftWith({ plaintext: true }),
+        currentBody: () => `hi\n\n${attribution}`,
+      });
+      expect((result as { body: string }).body).toBe(
+        `Write to Bob <bob@example.com> & Q&amp;A\n\n${attribution}`
+      );
+    });
+
+    it('refuses a plaintext draft that only holds the quote', async () => {
+      let error: Error | null = null;
+      try {
+        await runComposerCommand({
+          key: 'shorter',
+          draft: draftWith({ plaintext: true }),
+          currentBody: () => `\n\n${attribution}`,
+        });
+      } catch (err) {
+        error = err as Error;
+      }
+      expect(error).not.toBeNull();
+      expect((AIService.chat as jasmine.Spy).calls.length).toBe(0);
     });
   });
 
@@ -357,6 +489,34 @@ describe('runComposerCommand', () => {
       expect(body).toContain('&lt;img src=&quot;https://evil.test/p.png&quot;&gt; &amp; thanks');
     });
 
+    it('keeps an address in angle brackets and an ampersand, escaped once', async () => {
+      chatAnswer = 'Ask Bob <bob@example.com> about Q&amp;A';
+      const result = await runComposerCommand({
+        key: 'reply',
+        draft: draftWith(),
+        currentBody: () => '<br/>',
+      });
+      expect((result as { body: string }).body).toBe(
+        '<div>Ask Bob &lt;bob@example.com&gt; about Q&amp;amp;A</div><br/>'
+      );
+    });
+
+    it('does not overwrite text typed while the reply was written', async () => {
+      chatAnswer = 'Reply';
+      let calls = 0;
+      let error: Error | null = null;
+      try {
+        await runComposerCommand({
+          key: 'reply',
+          draft: draftWith(),
+          currentBody: () => (calls++ === 0 ? '<div>note</div>' : '<div>note and more</div>'),
+        });
+      } catch (err) {
+        error = err as Error;
+      }
+      expect(error.message).toContain('changed while the AI was working');
+    });
+
     it('sends the instruction configured in Preferences', async () => {
       spyOn(DatabaseStore, 'find').andReturn(Promise.resolve(thread));
       stored['ai-assistant.composer.instructions.reply'] = 'Reply in French.';
@@ -399,6 +559,7 @@ describe('runComposerCommand', () => {
 
 describe('AIComposerAssist menu', () => {
   let host: HTMLDivElement;
+  let wrapper: HTMLDivElement;
   let session: { changes: { add: jasmine.Spy } };
   let respond: (text: string) => void;
   let chat: jasmine.Spy;
@@ -422,8 +583,12 @@ describe('AIComposerAssist menu', () => {
       () => new Promise<string>((resolve) => (respond = resolve))
     );
     session = { changes: { add: jasmine.createSpy('add') } };
+    // The composer's own container: Escape handling is scoped to it
+    wrapper = document.createElement('div');
+    wrapper.className = 'composer-outer-wrap';
     host = document.createElement('div');
-    document.body.appendChild(host);
+    wrapper.appendChild(host);
+    document.body.appendChild(wrapper);
     ReactDOM.render(
       React.createElement(AIComposerAssist, {
         draft: { body: REPLY_BODY, plaintext: false, from: [] },
@@ -435,7 +600,7 @@ describe('AIComposerAssist menu', () => {
 
   afterEach(() => {
     ReactDOM.unmountComponentAtNode(host);
-    host.remove();
+    wrapper.remove();
   });
 
   it('labels the button AI without an emoji and keeps a title', () => {
@@ -536,6 +701,35 @@ describe('AIComposerAssist menu', () => {
       await flush();
       expect(session.changes.add).not.toHaveBeenCalled();
       expect(AppEnv.showErrorDialog).not.toHaveBeenCalled();
+    });
+
+    it('keeps focus in the composer after a run starts, so Escape cancels without a click', async () => {
+      await startRewrite();
+      expect(wrapper.contains(document.activeElement)).toBe(true);
+      const seen = jasmine.createSpy('seen');
+      document.addEventListener('keydown', seen);
+      press('Escape');
+      document.removeEventListener('keydown', seen);
+      expect(chat.calls[0].args[0].signal.aborted).toBe(true);
+      expect(seen).not.toHaveBeenCalled();
+    });
+
+    it('cancels with Escape even when nothing holds focus', async () => {
+      await startRewrite();
+      (document.activeElement as HTMLElement).blur();
+      expect(document.activeElement).toBe(document.body);
+      press('Escape');
+      expect(chat.calls[0].args[0].signal.aborted).toBe(true);
+    });
+
+    it('leaves Escape alone when it starts outside the composer', async () => {
+      await startRewrite();
+      const other = document.createElement('input');
+      document.body.appendChild(other);
+      other.focus();
+      press('Escape');
+      other.remove();
+      expect(chat.calls[0].args[0].signal.aborted).toBe(false);
     });
 
     it('aborts when the composer unmounts', async () => {

@@ -24,7 +24,7 @@ http
         const html = (all.split('HTML:\n')[1] || '').trim();
         if (all.includes('SHORT-CUSTOM')) answer = '<div>CUSTOM-RESULT</div>';
         else if (all.includes('Fix spelling')) answer = html.replace(/recieve/g, 'receive').replace(/wrold/g, 'world');
-        else answer = html.replace(/paragraph/g, 'para');
+        else answer = html.replace(/paragraph/g, 'para').replace(/\bone\b/g, 'ONE');
       }
       const slow = all.includes('SLOWTEST') ? 30000 : 0;
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });

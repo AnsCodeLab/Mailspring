@@ -114,6 +114,37 @@ module.exports = async ({ app, main, find, shot, sleep }) => {
   log('SELECTION tail byte-identical:', tailOf(afterSel) === baseTail);
   await shot(comp, '06-after-selection-shorter');
 
+  // ---- Selection inside a list ----
+  await setOwn('<ul><li>item one</li><li>item two</li></ul>');
+  await sleep(500);
+  const li = comp.locator('[data-slate-editor] li').first();
+  await li.dblclick({ position: { x: 52, y: 8 } });
+  await sleep(300);
+  log('LIST selected text:', JSON.stringify(await comp.evaluate(() => String(window.getSelection()))));
+  const n4 = reqs().length;
+  await btn.click();
+  await comp.locator('.ai-assist-menu [role=menuitem]', { hasText: 'Make shorter' }).click();
+  await settle(n4 + 1);
+  log('LIST request user content:\n' + userText(lastReq()));
+  const afterList = await body();
+  log('LIST body own:', JSON.stringify(afterList.slice(0, afterList.indexOf('<div><signature'))));
+  await shot(comp, '12-list-selection-word');
+  await setOwn('<ul><li>item one</li><li>item two</li></ul>');
+  await sleep(500);
+  await comp.locator('[data-slate-editor] li').first().click();
+  await comp.keyboard.press('Home');
+  await comp.keyboard.press('Shift+ArrowDown');
+  await comp.keyboard.press('Shift+End');
+  log('LIST2 selected text:', JSON.stringify(await comp.evaluate(() => String(window.getSelection()))));
+  const n5 = reqs().length;
+  await btn.click();
+  await comp.locator('.ai-assist-menu [role=menuitem]', { hasText: 'Make shorter' }).click();
+  await settle(n5 + 1);
+  log('LIST2 request user content:\n' + userText(lastReq()));
+  const afterList2 = await body();
+  log('LIST2 body own:', JSON.stringify(afterList2.slice(0, afterList2.indexOf('<div><signature'))));
+  await shot(comp, '13-list-selection-items');
+
   // ---- Cancel ----
   await setOwn('<div>SLOWTEST please make this short</div>');
   await sleep(500);
@@ -130,10 +161,10 @@ module.exports = async ({ app, main, find, shot, sleep }) => {
   const n2 = reqs().length;
   await clickItem('Make shorter');
   await settle(n2 + 1);
-  await comp.locator('[data-slate-editor]').first().click();
+  log('focus before Escape:', await comp.evaluate(() => document.activeElement.tagName + '.' + (document.activeElement.className || '').toString().slice(0, 40)));
   await comp.keyboard.press('Escape');
   await sleep(1500);
-  log('ESCAPE: label', JSON.stringify(await btn.innerText()), '| body unchanged:', (await body()) === before, (await body()) === before ? '' : JSON.stringify([before.slice(0,200), (await body()).slice(0,200)]), '| composer window still open:', app.windows().some((w) => /composer/.test(decodeURIComponent(w.url()))), '| dialogs:', await app.evaluate(() => global.__dialogs.length));
+  log('ESCAPE (no editor click): label', JSON.stringify(await btn.innerText()), '| body unchanged:', (await body()) === before, (await body()) === before ? '' : JSON.stringify([before.slice(0,200), (await body()).slice(0,200)]), '| composer window still open:', app.windows().some((w) => /composer/.test(decodeURIComponent(w.url()))), '| dialogs:', await app.evaluate(() => global.__dialogs.length));
 
   // ---- Preferences: edit instruction, run without restart ----
   await main.evaluate(() => { $m.Actions.switchPreferencesTab('AIAssistant'); $m.Actions.openPreferences(); });

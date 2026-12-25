@@ -14,6 +14,7 @@ import { buildRewritePrompt, buildReplyPrompt, SenderIdentity } from './prompts'
 import { suggestNextLine } from './next-line';
 import { COMPOSER_COMMAND_GROUPS, COMPOSER_COMMANDS } from './composer-commands';
 import { replaceSnapshot, snapshotSelection, SelectionSnapshot } from './composer-selection';
+import { restrictMarkupToInput } from './composer-markup';
 import { loadThreadMessages } from './thread-context';
 import { ensurePrivacyNoticeAccepted } from './privacy-notice';
 import { SOFT_NEWLINE, wrapPlaintext } from '../../../src/components/composer-editor/plaintext';
@@ -44,6 +45,15 @@ export function splitDraftBody(body: string, plaintext = false): DraftBodyParts 
   return plaintext ? splitPlaintextBody(body || '') : splitHtmlBody(body || '');
 }
 
+// The reply attribution carries the `gmail_quote` marker, but the editor's own serialization
+// drops it from the blockquote: once the user deletes the attribution line, the quote is only
+// recognisable as a blockquote.
+function quoteStartIndex(html: string): number {
+  const native = html.search(RegExpUtils.nativeQuoteStartRegex());
+  if (native !== -1) return native;
+  return html.search(/<blockquote[\s>]/i);
+}
+
 function splitHtmlBody(body: string): DraftBodyParts {
   const wrapper = DEFAULT_FONT_WRAPPER_RE.exec(body);
   const head = wrapper ? wrapper[0] : '';
@@ -55,7 +65,7 @@ function splitHtmlBody(body: string): DraftBodyParts {
     if (close !== -1 && !rest.slice(close + '</div>'.length).trim()) end = close;
   }
 
-  const quoteIdx = rest.search(RegExpUtils.nativeQuoteStartRegex());
+  const quoteIdx = quoteStartIndex(rest);
   const quoteStart = quoteIdx !== -1 && quoteIdx <= end ? quoteIdx : -1;
   // The signature is only looked for above the quote: its regex is greedy, so a quoted
   // Mailspring email carrying its own signature would otherwise be swallowed.
@@ -75,24 +85,39 @@ function splitHtmlBody(body: string): DraftBodyParts {
   return { head, own, tail: ownWithBreaks.slice(own.length) + rest.slice(cut) };
 }
 
-// Replies quote with "> " lines under an attribution ("On <date>, <name> wrote:") that the
-// plaintext editor may have soft-wrapped onto several lines.
+const FORWARD_HEADER_RE = /^-{5,} .+ -{5,}[ \t]*$/m;
+const BLANK_LINE_RE = /^[\s\u200b]*$/;
+
+// Replies quote with "> " lines under an attribution ("On <date>, <name> wrote:", then a blank
+// line) that the plaintext editor may have soft-wrapped onto several lines; forwards put a
+// "---------- Forwarded Message ---------" header block above the quoted text.
 function splitPlaintextBody(body: string): DraftBodyParts {
-  const firstQuoted = /^>/m.exec(body);
-  const cut = firstQuoted ? attributionStart(body, firstQuoted.index) : body.length;
+  const cuts = [body.length];
+  const forward = FORWARD_HEADER_RE.exec(body);
+  if (forward) cuts.push(forward.index);
+  const quoted = /^>/m.exec(body);
+  if (quoted) cuts.push(attributionStart(body, quoted.index));
+  const cut = Math.min(...cuts);
   const ownWithBreaks = body.slice(0, cut);
   const own = ownWithBreaks.replace(/\s+$/, '');
   return { head: '', own, tail: ownWithBreaks.slice(own.length) + body.slice(cut) };
 }
 
+// Start of the attribution above the quoted line at `quoteStart`, or `quoteStart` itself when
+// the lines above are not an attribution.
 function attributionStart(body: string, quoteStart: number): number {
-  const previousLineStart = (lineStart: number) =>
-    lineStart < 2 ? 0 : body.lastIndexOf('\n', lineStart - 2) + 1;
-  if (quoteStart === 0) return 0;
-  let start = previousLineStart(quoteStart);
-  if (!/wrote:\s*$/.test(body.slice(start, quoteStart - 1))) return quoteStart;
+  // [start, end) of the line above the one starting at `lineStart`
+  const lineAbove = (lineStart: number): [number, number] | null => {
+    if (lineStart === 0) return null;
+    const end = lineStart - 1;
+    return [end === 0 ? 0 : body.lastIndexOf('\n', end - 1) + 1, end];
+  };
+  let line = lineAbove(quoteStart);
+  while (line && BLANK_LINE_RE.test(body.slice(line[0], line[1]))) line = lineAbove(line[0]);
+  if (!line || !/wrote:\s*$/.test(body.slice(line[0], line[1]))) return quoteStart;
+  let start = line[0];
   // A soft-wrapped continuation line begins with a zero-width space
-  while (start > 0 && body[start] === SOFT_NEWLINE[1]) start = previousLineStart(start);
+  while (start > 0 && body[start] === SOFT_NEWLINE[1]) start = lineAbove(start)?.[0] ?? 0;
   return start;
 }
 
@@ -124,10 +149,16 @@ function stripCodeFence(text: string): string {
   return fenced ? fenced[1] : text;
 }
 
-// Model output is untrusted: HTML goes through the sanitizer, and a reply made of plain text
-// is escaped so that thread content echoed by the model cannot become markup.
-function modelHtmlToSafeHtml(output: string): string {
-  return /<[a-z][^>]*>/i.test(output) ? SanitizeTransformer.runSync(output) : textToHtml(output);
+// Rewrites of an HTML draft are asked to return HTML. It is untrusted: sanitized, then cut back
+// to the elements and attributes of the text the model was given.
+function safeRewriteHtml(output: string, input: string): string {
+  return restrictMarkupToInput(SanitizeTransformer.runSync(output), input);
+}
+
+// Compared on text alone: the editor re-serializes markup between the start and the end of a
+// run without the user having typed anything.
+function comparableText(parts: DraftBodyParts, plaintext: boolean): string {
+  return (plaintext ? unwrapSoftNewlines(parts.own) : htmlToText(parts.own)).replace(/\s+/g, '');
 }
 
 function abortError(): Error {
@@ -167,8 +198,14 @@ export async function runComposerCommand(req: CommandRequest): Promise<CommandRe
     if (signal?.aborted) throw abortError();
   };
 
+  // Replaces the user's own text. Text typed into it while the model worked is not overwritten.
   const finish = (newOwn: string): CommandResult => {
     const now = splitDraftBody(req.currentBody(), plaintext);
+    if (comparableText(now, plaintext) !== comparableText(before, plaintext)) {
+      throw new Error(
+        localized('The draft text changed while the AI was working, so nothing was replaced.')
+      );
+    }
     return { body: now.head + (plaintext ? wrapPlaintext(newOwn) : newOwn) + now.tail };
   };
 
@@ -219,8 +256,8 @@ export async function runComposerCommand(req: CommandRequest): Promise<CommandRe
   });
   const output = stripCodeFence(await AIService.chat({ messages, signal }));
   throwIfAborted();
-  if (selected !== null) return { selectionHtml: modelHtmlToSafeHtml(output) };
-  return finish(plaintext ? output.trim() : modelHtmlToSafeHtml(output));
+  if (selected !== null) return { selectionHtml: safeRewriteHtml(output, selected) };
+  return finish(plaintext ? output.trim() : safeRewriteHtml(output, input));
 }
 
 type State = {
@@ -277,7 +314,10 @@ export default class AIComposerAssist extends React.Component<any, State> {
 
     if (this.state.busy) {
       const composer = this._rootRef.current?.closest('.composer-outer-wrap');
-      if (e.key === 'Escape' && (!composer || composer.contains(e.target as Node))) {
+      const target = e.target as Node;
+      // With nothing focused the key would reach core:pop-sheet and close the composer
+      const unfocused = target === document.body || target === document.documentElement;
+      if (e.key === 'Escape' && (!composer || unfocused || composer.contains(target))) {
         consume();
         this._cancel();
       }
@@ -344,6 +384,14 @@ export default class AIComposerAssist extends React.Component<any, State> {
     });
   };
 
+  // Focus stays in the composer once the menu has taken it: Escape-to-cancel is only seen, and
+  // only consumed, while the key event starts inside the composer.
+  _returnFocusToComposer() {
+    const editor = this.props.session?._mountedEditor;
+    if (editor) editor.focus();
+    else this._btnRef.current?.focus();
+  }
+
   _cancel = () => {
     const controller = this._abort;
     if (!controller) return;
@@ -355,6 +403,7 @@ export default class AIComposerAssist extends React.Component<any, State> {
   _run = async (key: CommandKey) => {
     const selection = REWRITE_KEYS.includes(key) ? this._selection : null;
     this._selection = null;
+    this._returnFocusToComposer();
     this._closeMenu();
     if (!(await ensurePrivacyNoticeAccepted())) return;
 
