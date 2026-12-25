@@ -147,6 +147,7 @@ export default class AIPreferences extends React.Component<
     testing: boolean;
     testResult: string;
     testOk: boolean;
+    advancedOpen: boolean;
     availableModels: string[];
     loadingModels: boolean;
     indexProgress: { done: number; total: number; running: boolean };
@@ -180,6 +181,7 @@ export default class AIPreferences extends React.Component<
     testing: false,
     testResult: '',
     testOk: false,
+    advancedOpen: false,
     availableModels: [] as string[],
     loadingModels: false,
     indexProgress: { done: 0, total: 0, running: false },
@@ -454,8 +456,8 @@ export default class AIPreferences extends React.Component<
               <div className="ai-prefs-note">
                 {localized(
                   'Uses your local Claude Code CLI login (subscription, no API key). ' +
-                    'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode ' +
-                    '- use it for chat and composer assist only.'
+                    'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode. ' +
+                    'Use it for chat and composer assist only.'
                 )}
               </div>
               <label>
@@ -520,8 +522,8 @@ export default class AIPreferences extends React.Component<
                 {localized(
                   'Uses your local omp CLI and the model sign-ins it already holds (no API key). ' +
                     'omp runs with all tools, memory and extensions turned off. ' +
-                    'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode ' +
-                    '- use it for chat and composer assist only.'
+                    'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode. ' +
+                    'Use it for chat and composer assist only.'
                 )}
               </div>
               <label>
@@ -585,8 +587,8 @@ export default class AIPreferences extends React.Component<
               <div className="ai-prefs-note">
                 {localized(
                   'Uses your local Cursor Agent CLI login (subscription, no API key). ' +
-                    'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode ' +
-                    '- use it for chat and composer assist only.'
+                    'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode. ' +
+                    'Use it for chat and composer assist only.'
                 )}
               </div>
               <label>
@@ -1005,9 +1007,14 @@ export default class AIPreferences extends React.Component<
 
         <section>
           <h3>{localized('RAG and agent parameters')}</h3>
-          <details>
-            <summary className="ai-adv-summary">
-              <span className="ai-adv-chevron">▸</span> {localized('Advanced settings')}
+          <details
+            open={this.state.advancedOpen}
+            onToggle={(e) => this.setState({ advancedOpen: (e.target as HTMLDetailsElement).open })}
+          >
+            <summary className="ai-adv-summary" aria-expanded={this.state.advancedOpen}>
+              {this.state.advancedOpen
+                ? localized('Hide advanced settings')
+                : localized('Show advanced settings')}
             </summary>
             {(() => {
               const { adv, ragMode, preferSpeed, autoTuning, autoTuneStats, autoTuneValues } =
@@ -1203,12 +1210,12 @@ export default class AIPreferences extends React.Component<
                       />
                       {adv.historyFraction > 0.6
                         ? hint(
-                            `${Math.round(adv.historyFraction * 100)}% for history, little budget left for email context`,
+                            `${Math.round(adv.historyFraction * 100)}% for history. Little budget left for email context.`,
                             true
                           )
                         : adv.historyFraction < 0.15
                           ? hint(
-                              `${Math.round(adv.historyFraction * 100)}% for history, AI may lose track of earlier turns`,
+                              `${Math.round(adv.historyFraction * 100)}% for history. AI may lose track of earlier turns.`,
                               true
                             )
                           : hint(

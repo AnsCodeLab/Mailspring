@@ -125,6 +125,7 @@ process.stdin.on('end', () => process.stdout.write(${JSON.stringify(REPLY_STREAM
     await settle(() => resultText().includes('Connected'));
     expect(resultText()).toContain('Connected (replied "OK")');
     expect(resultText()).not.toContain('✓');
+    expect(find('.ai-prefs-test-result.ok')).not.toBeNull();
   });
 
   it('Test connection shows the not-found error for a wrong path', async () => {
@@ -132,6 +133,7 @@ process.stdin.on('end', () => process.stdout.write(${JSON.stringify(REPLY_STREAM
     AppEnv.config.set('ai-assistant.ompCli.path', '/nonexistent/omp');
     press();
     await settle(() => resultText().includes('not found'));
-    expect(resultText()).toContain('omp CLI not found at "/nonexistent/omp"');
+    expect(resultText()).toContain('Connection failed: omp CLI not found at "/nonexistent/omp"');
+    expect(find('.ai-prefs-test-result.error')).not.toBeNull();
   });
 });

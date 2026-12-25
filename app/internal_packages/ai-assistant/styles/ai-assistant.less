@@ -121,6 +121,9 @@
   .ai-prefs-inline-hint.warn {
     margin-left: 10px;
   }
+  .ai-prefs-adv-actions .ai-prefs-inline-hint {
+    margin-left: 0;
+  }
 
   .ai-prefs-ok,
   .ai-prefs-test-result.ok {
@@ -179,9 +182,6 @@
     margin-top: 10px;
   }
 
-  #ai-index-progress {
-    margin-top: 8px;
-  }
   .ai-prefs-progress-label {
     margin-bottom: 4px;
   }
@@ -1148,12 +1148,4 @@
   cursor: pointer;
   font-size: @font-size;
   margin-bottom: 8px;
-}
-
-.ai-adv-chevron {
-  display: inline-block;
-  transition: transform 0.12s;
-}
-details[open] .ai-adv-chevron {
-  transform: rotate(90deg);
 }
