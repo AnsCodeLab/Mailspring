@@ -390,13 +390,22 @@ export const OmpCliService = {
     signal?: AbortSignal;
   }): AsyncIterable<string> {
     let streamed = false;
+    let yieldedThisAttempt = false;
     let reply = '';
     for await (const ev of runOmp(messages, signal)) {
       const delta = textDelta(ev);
       if (delta) {
         streamed = true;
+        yieldedThisAttempt = true;
         yield delta;
       }
+      const failure = eventFailure(ev);
+      // Text of a failed attempt is already with the caller and cannot be taken back, so
+      // appending omp's retry to it would splice two answers together. Fail instead; only an
+      // attempt that produced no text can be silently replaced by its retry (runOmp holds that
+      // failure until the process exits).
+      if (failure && yieldedThisAttempt) throw failure;
+      if (ev.type === 'message_end' && ev.message?.role === 'assistant') yieldedThisAttempt = false;
       const text = assistantReply(ev);
       if (text !== null) reply = text;
     }

@@ -547,6 +547,53 @@ process.stdin.on('end', () => {
       expect(parts).toEqual(['Hel', 'lo']);
     });
 
+    // The failed attempt streamed "The answer is fo" before erroring; omp then retried.
+    const partialThenRetry = () => {
+      const delta = (d: string) =>
+        JSON.stringify({
+          type: 'message_update',
+          assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: d },
+        });
+      const failed = JSON.stringify({
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'The answer is fo' }],
+          stopReason: 'error',
+          errorMessage: 'Overloaded',
+        },
+      });
+      const good = JSON.stringify({
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'The answer is forty-two.' }],
+          stopReason: 'stop',
+        },
+      });
+      return [delta('The answer is fo'), failed, delta('The answer is forty-two.'), good].join(
+        '\n'
+      );
+    };
+
+    it('chat returns only the retry when the failed attempt had streamed partial text', async () => {
+      installFake({ stdout: partialThenRetry() });
+      expect(await OmpCliService.chat({ messages })).toBe('The answer is forty-two.');
+    });
+
+    it('chatStream fails instead of splicing a retry onto text it already delivered', async () => {
+      installFake({ stdout: partialThenRetry() });
+      const parts: string[] = [];
+      let err: any;
+      try {
+        for await (const t of OmpCliService.chatStream({ messages })) parts.push(t);
+      } catch (e) {
+        err = e;
+      }
+      expect(parts).toEqual(['The answer is fo']);
+      expect(err && err.message).toBe('Overloaded');
+    });
+
     it('fails when the last assistant message is an error even if omp exits 0', async () => {
       const failed = JSON.stringify({
         type: 'message_end',
