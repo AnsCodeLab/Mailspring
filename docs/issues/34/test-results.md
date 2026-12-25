@@ -254,3 +254,29 @@ chunks` (fake omp writes the first byte of `\u00e9` and the rest 50 ms later) re
 | Lint | `npm run lint:check` | exit 0 |
 | Types | `node_modules/.bin/tsc -p ./app --noEmit` | exit 0 |
 | Live, real omp | `bun live.ts normal` / `errors` | `"Paris"`, `["1 2 3 4 5"]`; not-found, not-signed-in (`openai`), unknown-model messages unchanged; `listModels` 509 models; no temp dirs left |
+
+## 7. Fix round 2
+
+Re-review finding N1: `chatStream` yielded the failed attempt's deltas and then appended omp's retry, so a
+fake omp that streams `The answer is fo`, errors, then retries produced `The answer is foThe answer is
+forty-two.` with no error (while `chat()` returned the clean retry).
+
+Fix (`lib/omp-cli-service.ts`, `chatStream`): track whether the current attempt has already yielded text. A failed
+assistant `message_end` after yielded text throws at once (the caller keeps the partial text but gets an
+error, never a spliced answer); a failed attempt that produced no text is still held and replaced by omp's retry.
+`chat()` is unchanged (it uses only the last assistant message).
+
+New specs (fake omp with deltas, error, retry deltas, success):
+- `chat returns only the retry when the failed attempt had streamed partial text`: `The answer is forty-two.`
+- `chatStream fails instead of splicing a retry onto text it already delivered`: parts `['The answer is fo']`,
+  error `Overloaded`.
+Mutation check (remove the throw): the chatStream spec fails. The earlier no-text retry spec (`does not give up on
+the first error message when omp retries and succeeds`) still passes for both `chat` and `chatStream`.
+
+Also removed the stray `docs/issues/34/.fuse_hidden0005359c00000003` (stale copy of this file) with `git rm`.
+
+| Check | Command | Result |
+|---|---|---|
+| ai-assistant specs (Electron) | `xvfb-run -a node scripts/test.js --test --ozone-platform=x11 --no-sandbox --disable-gpu --config-dir-path=/tmp/omp34/cfg --spec-file-pattern='internal_packages/ai-assistant/specs/'` | `311 passing`, exit 0 |
+| Lint | `npm run lint:check` | exit 0 |
+| Types | `node_modules/.bin/tsc -p ./app --noEmit` | exit 0 |
