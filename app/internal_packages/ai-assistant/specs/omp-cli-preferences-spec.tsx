@@ -52,7 +52,7 @@ describe('AI Assistant preferences with the omp CLI provider', () => {
     ReactTestUtils.Simulate.click(button);
     advanceClock(600);
   };
-  const resultText = () => (button.parentElement as HTMLElement).textContent || '';
+  const resultText = () => (button.closest('.settings-row') as HTMLElement).textContent || '';
 
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omp-prefs-'));
