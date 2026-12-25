@@ -11,7 +11,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SESSION = 'seed-session-1';
 const CONFIG = {
   '*': {
-    core: { theme, whatsNew: { seen: '2.0' } },
+    core: { theme, whatsNew: { seen: '2.0' }, workspace: { mode: 'split' }, tutorial: { seen: ['ActivityListButton','CalendarNavRailItem','GrammarCheckToggle','LinkTrackingButton','ModeToggle','OpenTrackingButton','SendLaterButton','SendRemindersComposerButton','SendRemindersPopoverButton','ThreadSearchBar','ToolbarSnooze','ViewsHomeNavRailItem'] } },
     'ai-assistant': {
       enabled: true,
       currentSession: SESSION,
@@ -105,21 +105,62 @@ db.commit()
       await win.locator('.ai-float-panel').screenshot({ path: f });
       console.log('screenshot', f);
     };
-    console.log('TOGGLE', JSON.stringify(await win.evaluate(() => { const b = document.querySelector('.ai-toggle-btn'); return b && { text: b.textContent, fontSize: getComputedStyle(b).fontSize }; })));
     const tb = win.locator('.ai-toggle-btn').first();
     if (await tb.count()) await tb.screenshot({ path: path.join(outDir, `${prefix}-launcher.png`) });
+    await win.mouse.move(1, 1);
+    await sleep(300);
     // 1: conversation without a focused thread
     await shot('conversation');
     // 2: focused thread (subject in header) and hover state is not needed
     await win.evaluate(() => {
       const { FocusedContentStore, Thread } = $m;
-      const thread = new Thread({ id: 't-smoke', subject: 'Q3 budget review: headcount forecast', snippet: 'budget' });
+      const thread = new Thread({ id: 't-smoke', accountId: 'smokecheck1', folders: [], labels: [], participants: [], subject: 'Q3 budget review: headcount forecast', snippet: 'budget' });
       FocusedContentStore._focused = FocusedContentStore._focused || {};
       FocusedContentStore._focused.thread = thread;
       FocusedContentStore.trigger({ impactsCollection: () => true });
     });
     await sleep(800);
     await shot('conversation-thread');
+
+    // Measurements for test-results.md, saved next to the screenshots.
+    const probe = await win.evaluate(() => {
+      const cs = (sel, props) => { const e = document.querySelector(sel); if (!e) return null; const c = getComputedStyle(e); return Object.fromEntries(props.map((p) => [p, c[p]])); };
+      const scroll = document.querySelector('.ai-chat-scroll');
+      const sr = scroll.getBoundingClientRect();
+      const sc = getComputedStyle(scroll);
+      const a = document.querySelector('.ai-turn.assistant').getBoundingClientRect();
+      const u = document.querySelector('.ai-turn.user').getBoundingClientRect();
+      const turns = [...document.querySelectorAll('.ai-turn')];
+      const bubbles = turns.map((t) => t.querySelector('.ai-bubble').getBoundingClientRect());
+      const textRect = (t) => { const r = document.createRange(); r.selectNodeContents(t.querySelector('.ai-bubble')); return r.getBoundingClientRect(); };
+      const all = [...document.querySelectorAll('.ai-float-panel *')];
+      const sendBtn = document.querySelector('.ai-send-btn');
+      const footer = document.querySelector('.ai-turn-footer');
+      return {
+        bubbleAssistant: cs('.ai-turn.assistant .ai-bubble', ['fontSize', 'lineHeight', 'backgroundColor', 'borderTopWidth']),
+        bubbleUser: cs('.ai-turn.user .ai-bubble', ['fontSize', 'backgroundColor', 'borderTopWidth']),
+        header: cs('.ai-panel-header', ['backgroundImage', 'backgroundColor']),
+        subject: cs('.ai-thread-subject', ['fontSize', 'fontWeight']),
+        model: cs('.ai-model-name', ['fontSize', 'color']),
+        scrollPadding: [sc.paddingLeft, sc.paddingRight],
+        assistantWidth: Math.round(a.width), contentWidthMinusScrollbar: Math.round(sr.width - parseFloat(sc.paddingLeft) - parseFloat(sc.paddingRight) - (scroll.offsetWidth - scroll.clientWidth)),
+        userWidthRatio: +(u.width / (sr.width - 32)).toFixed(2),
+        bubbleToBubbleGaps: bubbles.slice(1).map((b, i) => Math.round(b.top - bubbles[i].bottom)),
+        textToTextGaps: turns.slice(1).map((t, i) => Math.round(textRect(t).top - textRect(turns[i]).bottom)),
+        turnHeightMinusBubbleHeight: turns.map((t, i) => Math.round(t.getBoundingClientRect().height - bubbles[i].height)),
+        footerPosition: footer && getComputedStyle(footer).position,
+        avatars: document.querySelectorAll('.ai-avatar').length,
+        panelHasSparkleGlyph: /[\u2726\u2728]/.test(document.querySelector('.ai-float-panel').textContent),
+        launcher: (() => { const b = document.querySelector('.ai-toggle-btn'); return b && { text: b.textContent, hasSvg: !!b.querySelector('svg'), fontSize: getComputedStyle(b).fontSize }; })(),
+        chip: cs('.ai-followup-chip', ['borderRadius', 'borderTopColor', 'backgroundColor', 'fontSize']),
+        sendClasses: sendBtn.className, sendDisabledAttr: sendBtn.disabled,
+        sendBg: cs('.ai-send-btn', ['backgroundImage', 'backgroundColor']),
+        tutorialTips: document.querySelectorAll('.tutorial-tip').length,
+        distinctFontSizesInPanel: [...new Set(all.map((e) => getComputedStyle(e).fontSize))].sort(),
+      };
+    });
+    fs.writeFileSync(path.join(outDir, `${prefix}-probe.json`), JSON.stringify(probe, null, 2));
+    console.log('probe', JSON.stringify({ gaps: probe.bubbleToBubbleGaps, text: probe.textToTextGaps, tips: probe.tutorialTips }));
     await win.evaluate(() => { document.querySelector('.ai-chat-scroll').scrollTop = 0; });
     // Force :hover on the first assistant turn through the DevTools protocol so the
     // hover-only footer (copy, retry, draft) shows in the screenshot.

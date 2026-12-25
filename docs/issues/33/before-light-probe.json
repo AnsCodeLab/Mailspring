@@ -1,0 +1,77 @@
+{
+  "bubbleAssistant": {
+    "fontSize": "13px",
+    "lineHeight": "20.8px",
+    "backgroundColor": "rgb(246, 246, 246)",
+    "borderTopWidth": "1px"
+  },
+  "bubbleUser": {
+    "fontSize": "13px",
+    "backgroundColor": "color(srgb 0.914353 0.916 0.992314)",
+    "borderTopWidth": "1px"
+  },
+  "header": {
+    "backgroundImage": "linear-gradient(135deg, color(srgb 0.918588 0.919529 0.963137), rgb(246, 246, 246))",
+    "backgroundColor": "rgba(0, 0, 0, 0)"
+  },
+  "subject": {
+    "fontSize": "12px",
+    "fontWeight": "600"
+  },
+  "model": {
+    "fontSize": "10px",
+    "color": "rgba(35, 31, 32, 0.5)"
+  },
+  "scrollPadding": [
+    "12px",
+    "12px"
+  ],
+  "assistantWidth": 340,
+  "contentWidthMinusScrollbar": 340,
+  "userWidthRatio": 0.98,
+  "bubbleToBubbleGaps": [
+    10,
+    36,
+    10
+  ],
+  "textToTextGaps": [
+    33,
+    57,
+    33
+  ],
+  "turnHeightMinusBubbleHeight": [
+    0,
+    26,
+    0,
+    26
+  ],
+  "footerPosition": null,
+  "avatars": 2,
+  "panelHasSparkleGlyph": true,
+  "launcher": {
+    "text": "✨ AI",
+    "hasSvg": false,
+    "fontSize": "14px"
+  },
+  "chip": {
+    "borderRadius": "20px",
+    "borderTopColor": "color(srgb 0.699216 0.703333 0.894118)",
+    "backgroundColor": "color(srgb 0.963294 0.964 0.996706)",
+    "fontSize": "11.5px"
+  },
+  "sendClasses": "ai-send-btn",
+  "sendDisabledAttr": true,
+  "sendBg": {
+    "backgroundImage": "none",
+    "backgroundColor": "rgb(99, 102, 241)"
+  },
+  "tutorialTips": 0,
+  "distinctFontSizesInPanel": [
+    "10px",
+    "11.5px",
+    "11px",
+    "12px",
+    "13px",
+    "14px"
+  ]
+}
