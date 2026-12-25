@@ -51,6 +51,18 @@ describe('renderReply', function () {
       expect(host.querySelector('ol').getAttribute('start')).toBe('3');
     });
 
+    it('keeps the paragraphs of a loose list item apart', function () {
+      const host = mount('1. **Title.**\n\n   Explanation text.\n\n   Second para.');
+      const paragraphs = Array.from(host.querySelectorAll('ol > li > p')).map((p) => p.textContent);
+      expect(paragraphs).toEqual(['Title.', 'Explanation text.', 'Second para.']);
+    });
+
+    it('keeps a tight list item inline in its <li>', function () {
+      const host = mount('- one\n- two');
+      expect(host.querySelector('li > p')).toBeNull();
+      expect(host.querySelectorAll('li')[0].textContent).toBe('one');
+    });
+
     it('renders nested lists and task lists', function () {
       const host = mount('- parent\n  - child\n- [x] done\n- [ ] todo');
       expect(host.querySelectorAll('ul ul > li').length).toBe(1);
@@ -137,6 +149,23 @@ describe('renderReply', function () {
 
     it('leaves plain numbers, including negative ones, as they are', function () {
       expect(toCsv([['-5', '+3', '1,5', '-0.25']])).toBe('-5,+3,"1,5",-0.25');
+    });
+  });
+
+  describe('entities', function () {
+    it('decodes common named entities', function () {
+      const host = mount('a &mdash; b&hellip; &copy; &rarr;');
+      expect(host.querySelector('p').textContent).toBe('a \u2014 b\u2026 \u00a9 \u2192');
+    });
+
+    it('leaves names that only exist on Object.prototype as written', function () {
+      const host = mount('&constructor; &toString; &hasOwnProperty;');
+      expect(host.querySelector('p').textContent).toBe('&constructor; &toString; &hasOwnProperty;');
+    });
+
+    it('decodes &amp; in a link target so its query string survives', function () {
+      const host = mount('[q](https://example.com/s?a=1&amp;b=2)');
+      expect(host.querySelector('a').getAttribute('href')).toBe('https://example.com/s?a=1&b=2');
     });
   });
 
@@ -237,15 +266,37 @@ describe('renderReply', function () {
     });
 
     it('shows a very large block unhighlighted', function () {
-      const host = mount('```js\n' + 'let a = 1;\n'.repeat(2000) + '```');
+      const host = mount('```js\n' + 'let a = 1;\n'.repeat(1500) + '```');
       expect(host.querySelector('pre code .hljs-keyword')).toBeNull();
-      expect(host.querySelector('pre code').textContent.length).toBeGreaterThan(20000);
+      expect(host.querySelector('pre code').textContent.length).toBeGreaterThan(12000);
+    });
+
+    it('shows a block with a very long line unhighlighted, and does so quickly', function () {
+      const started = Date.now();
+      const host = mount('```java\n' + 'x'.repeat(8000) + '\n```');
+      expect(Date.now() - started).toBeLessThan(500);
+      expect(host.querySelector('pre code span')).toBeNull();
+      expect(host.querySelector('pre code').textContent.length).toBe(8000);
     });
 
     it('renders an unlabelled fence as plain text', function () {
       const host = mount('```\nif (a) { b }\n```');
       expect(host.querySelector('pre code span')).toBeNull();
       expect(host.querySelector('.ai-code-lang')).toBeNull();
+    });
+  });
+
+  describe('reference links', function () {
+    it('links a reference whose definition arrives after the paragraph', function () {
+      const host = mount('See [docs][1].', { streaming: true });
+      expect(host.querySelector('a')).toBeNull();
+      ReactDOM.render(
+        renderReply('See [docs][1].\n\n[1]: https://example.com/docs', { streaming: true }),
+        host
+      );
+      expect(host.querySelector('a').getAttribute('href')).toBe('https://example.com/docs');
+      ReactDOM.render(renderReply('See [docs][1].\n\n[1]: https://example.com/docs'), host);
+      expect(host.querySelectorAll('a').length).toBe(1);
     });
   });
 

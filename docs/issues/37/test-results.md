@@ -159,6 +159,25 @@ The `lib/core` + `json` smoke require still highlights correctly.
 | `npx tsc -p ./app --noEmit` | exit 0 |
 | Screenshots | All 20 retaken on the rebased branch, so numbered-list, table, bar chart and full-window shots now show #33's layout; the driver re-confirmed one `openExternal` call, clipboard contents, first paragraph re-mounted 0 times, and the small-text scan |
 
+## Fix round 1 (review findings)
+
+| # | Finding | Fix | Evidence |
+|---|---------|-----|----------|
+| 1 | `niceTicks` looped forever (and threw after about 95 s) for values a few float steps apart | Tick loop capped at 12; a range below 1e-12 of the magnitude is padded into a flat axis; ticks rounded to the step's own decimals instead of `toPrecision(12)`; values beyond +-1e15 rejected in validation so stacked sums cannot overflow; magnitudes below 1e-90 use a 0..1 axis | Node, same function: `[0.3, 0.30000000000000004]` 5 ticks in 0.15 ms; `[100.1, 100.10000000000001]` 6 ticks in 0.03 ms; `[1e16, 1e16+2]` 6 ticks in 0.02 ms; `[1766620800001, 1766620800004]` gives the four exact ticks in 0.01 ms. Specs: 15 renders (line, area, bar x 5 inputs) assert an `svg`, no NaN or Infinity in any coordinate attribute and render time under 500 ms; a spec for `niceTicks` on the former hang inputs; `1e308 + 1e308` stacked and `1e16` rejected |
+| 2 | Paragraphs of a loose list item glued | `text` tokens become `<p>` when the item is loose or has several text runs; tight items stay inline | Spec with `1. **Title.**\n\n   Explanation text.\n\n   Second para.` gives three `<p>`; tight `- one` keeps no `<p>` |
+| 3 | Reference link defined after its use stayed plain text | The memo also compares the lexer's reference definitions | Spec: `See [docs][1].` has no link, then gains the anchor once `[1]: https://example.com/docs` streams in, and keeps exactly one after streaming ends |
+| 4 | Small values shown as 0 | Values below 1 use three significant digits | Spec: `[0.001, 0.004]` gives ticks, tooltips (`x, p0: 0.001 x`) and aria-label `p1 0.004` |
+| 5 | Entity decoding | Lookup through a `Map` (no inherited names); added mdash, ndash, hellip, quotes, copy, reg, trade, arrows and others; `&amp;` decoded in link targets | Specs: `&constructor; &toString; &hasOwnProperty;` stay literal; `a &mdash; b&hellip; &copy; &rarr;` decode; `?a=1&amp;b=2` href becomes `?a=1&b=2` |
+| 6 | 20,000 character token took about 2.3 s | Highlight cap lowered from 20,000 to 12,000 characters and any line over 400 characters is shown plain | Spec: a 8,000 character single line in Java renders as plain code in under 500 ms |
+
+Also covered: a 1e-80 range keeps finite distinct ticks; 5e-324 no longer yields NaN ticks.
+
+| Check | Result |
+|-------|--------|
+| ai-assistant specs | `424 passing`, 0 failing |
+| `npm run lint:check` | exit 0 |
+| `npx tsc -p ./app --noEmit` | exit 0 |
+
 ## Not covered
 
 - No real model was used; replies come from the stub, so the prompt's effect on a model's

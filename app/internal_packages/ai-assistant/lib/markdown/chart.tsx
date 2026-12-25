@@ -16,6 +16,13 @@ const CHART_TYPES: ChartType[] = ['bar', 'line', 'area', 'pie'];
 const MAX_SERIES = 12;
 const MAX_POINTS = 200;
 const PALETTE_SIZE = 6;
+// Beyond this, sums, scales and SVG coordinates lose all meaning (and 12 stacked series could
+// overflow to Infinity).
+const MAX_ABS_VALUE = 1e15;
+// A tick range this small relative to its magnitude is float noise; it is drawn as flat data.
+const MIN_RELATIVE_RANGE = 1e-12;
+const MAX_TICKS = 12;
+const MIN_TICK_MAGNITUDE = 1e-90;
 
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
@@ -28,6 +35,9 @@ function parseSeries(raw: unknown, pointCount: number): ChartSeries[] | string {
     if (typeof s.name !== 'string' || !s.name) return `series ${i + 1} needs a "name"`;
     if (!Array.isArray(s.data) || !s.data.every(isFiniteNumber)) {
       return `series "${s.name}" must have a "data" array of finite numbers`;
+    }
+    if (s.data.some((v) => Math.abs(v as number) > MAX_ABS_VALUE)) {
+      return `series "${s.name}" has values beyond +-${MAX_ABS_VALUE}`;
     }
     if (s.data.length !== pointCount) {
       return `series "${s.name}" has ${s.data.length} values for ${pointCount} labels`;
@@ -86,28 +96,38 @@ export function parseChartSpec(text: string): ChartParse {
   };
 }
 
-const roundAway = (n: number) => Number(n.toPrecision(12));
-
-// Axis tick values: a round step (1, 2, 5 times a power of ten) covering [min, max].
+// Axis tick values: a round step (1, 2, 5 times a power of ten) covering [min, max], at most
+// MAX_TICKS of them. Float noise around one value is padded into a flat axis instead of being
+// divided into steps below the resolution of a double.
 export function niceTicks(min: number, max: number, target = 5): number[] {
-  if (min === max) {
-    if (min === 0) return niceTicks(0, 1, target);
-    const pad = Math.abs(min) * 0.1;
+  const magnitude = Math.max(Math.abs(min), Math.abs(max));
+  // Below MIN_TICK_MAGNITUDE a step cannot be written with toFixed's 100 decimals.
+  if (magnitude < MIN_TICK_MAGNITUDE) return niceTicks(0, 1, target);
+  if (max - min <= magnitude * MIN_RELATIVE_RANGE) {
+    const pad = magnitude * 0.1;
     return niceTicks(min - pad, max + pad, target);
   }
   const rawStep = (max - min) / (target - 1);
-  const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
-  const f = rawStep / magnitude;
-  const step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * magnitude;
+  const exponent = Math.floor(Math.log10(rawStep));
+  const f = rawStep / Math.pow(10, exponent);
+  const factor = f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10;
+  const step = factor * Math.pow(10, exponent);
+  // Rounding to the step's own decimals removes k * step noise without touching large values.
+  const decimals = Math.min(100, Math.max(0, -Math.floor(Math.log10(step * (1 + 1e-9)))));
   const first = Math.floor(min / step);
   const last = Math.ceil(max / step);
   const ticks: number[] = [];
-  for (let k = first; k <= last; k++) ticks.push(roundAway(k * step));
+  for (let k = first; k <= last && ticks.length < MAX_TICKS; k++) {
+    ticks.push(Number((k * step).toFixed(decimals)));
+  }
   return ticks;
 }
 
+// Whole numbers as they are; others to two decimals, or three significant digits below 1 so
+// small values do not collapse to 0.
 export function formatValue(n: number): string {
-  return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2)));
+  if (Number.isInteger(n)) return String(n);
+  return String(Math.abs(n) < 1 ? Number(n.toPrecision(3)) : Number(n.toFixed(2)));
 }
 
 const truncate = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);

@@ -4,10 +4,19 @@ import { Lexer, Token, Tokens } from 'marked';
 // elements, so model or email-derived text can only ever become text nodes.
 // `breaks` keeps single newlines as line breaks, which drafts shown in chat rely on
 // (address and signature lines).
-export function lexReply(markdown: string): Token[] {
-  return Lexer.lex(markdown, { gfm: true, breaks: true }).filter(
-    (t) => t.type !== 'space' && t.type !== 'def'
-  );
+export type LexedReply = {
+  blocks: Token[];
+  // Reference definitions ("[1]: https://...") resolve links in blocks that precede them, so a
+  // block's rendering depends on them as well as on its own source.
+  linksKey: string;
+};
+
+export function lexReply(markdown: string): LexedReply {
+  const tokens = Lexer.lex(markdown, { gfm: true, breaks: true });
+  return {
+    blocks: tokens.filter((t) => t.type !== 'space' && t.type !== 'def'),
+    linksKey: JSON.stringify(tokens.links),
+  };
 }
 
 const SAFE_LINK_PROTOCOLS = ['http:', 'https:', 'mailto:'];
@@ -31,22 +40,45 @@ export function isDataImage(src: string): boolean {
   return DATA_IMAGE.test((src || '').trim());
 }
 
-const NAMED_ENTITIES: { [name: string]: string } = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: '\u00a0',
-};
+const NAMED_ENTITIES = new Map<string, string>([
+  ['amp', '&'],
+  ['lt', '<'],
+  ['gt', '>'],
+  ['quot', '"'],
+  ['apos', "'"],
+  ['nbsp', '\u00a0'],
+  ['mdash', '\u2014'],
+  ['ndash', '\u2013'],
+  ['hellip', '\u2026'],
+  ['lsquo', '\u2018'],
+  ['rsquo', '\u2019'],
+  ['ldquo', '\u201c'],
+  ['rdquo', '\u201d'],
+  ['laquo', '\u00ab'],
+  ['raquo', '\u00bb'],
+  ['bull', '\u2022'],
+  ['middot', '\u00b7'],
+  ['copy', '\u00a9'],
+  ['reg', '\u00ae'],
+  ['trade', '\u2122'],
+  ['times', '\u00d7'],
+  ['divide', '\u00f7'],
+  ['deg', '\u00b0'],
+  ['euro', '\u20ac'],
+  ['pound', '\u00a3'],
+  ['larr', '\u2190'],
+  ['rarr', '\u2192'],
+]);
 
-// marked leaves entities undecoded in text tokens; React would otherwise print "&amp;".
+// marked leaves entities undecoded in text tokens and link targets; React would otherwise
+// print "&amp;" and a link would keep "&amp;" in its query string. A Map keeps names such as
+// "constructor" from resolving through Object.prototype.
 export function decodeEntities(text: string): string {
   if (!text.includes('&')) return text;
   return text.replace(
     /&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-zA-Z]+));/g,
     (match, dec, hex, name) => {
-      if (name) return NAMED_ENTITIES[name] ?? match;
+      if (name) return NAMED_ENTITIES.get(name) ?? match;
       const code = dec ? parseInt(dec, 10) : parseInt(hex, 16);
       try {
         return String.fromCodePoint(code);

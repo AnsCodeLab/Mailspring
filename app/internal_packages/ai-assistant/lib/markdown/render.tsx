@@ -78,7 +78,7 @@ function renderInline(tokens: Token[] | undefined): React.ReactNode[] {
       case 'br':
         return <br key={i} />;
       case 'link': {
-        const href = safeLinkHref((t as Tokens.Link).href);
+        const href = safeLinkHref(decodeEntities((t as Tokens.Link).href));
         const label = renderInline(inner);
         return href ? (
           <a key={i} href={href} title={href} rel="noopener noreferrer">
@@ -185,18 +185,29 @@ function renderListItem(item: Tokens.ListItem, key: number, live: boolean): Reac
   return (
     <li key={key} className={item.task ? 'ai-md-task' : undefined}>
       {item.task && <input type="checkbox" checked={!!item.checked} disabled readOnly />}
-      {renderBlocks(item.tokens, live)}
+      {renderBlocks(item.tokens, live, item.loose)}
     </li>
   );
 }
 
-function renderBlocks(tokens: Token[], live: boolean): React.ReactNode[] {
+// Inside a list item marked emits `text` tokens where a paragraph would be. A tight item with
+// one text run stays inline in its <li>; a loose item, or one with several text runs, needs
+// real paragraphs or they run together.
+function renderBlocks(tokens: Token[], live: boolean, loose = false): React.ReactNode[] {
   const blocks = tokens.filter((t) => t.type !== 'space' && t.type !== 'def');
-  return blocks.map((t, i) => renderBlock(t, live && i === blocks.length - 1, i));
+  const paragraphs = loose || blocks.filter((t) => t.type === 'text').length > 1;
+  return blocks.map((t, i) =>
+    renderBlock(t, live && i === blocks.length - 1, i, paragraphs && t.type === 'text')
+  );
 }
 
 // `live` marks the token the reply is currently being written into.
-function renderBlock(token: Token, live: boolean, key: number): React.ReactNode {
+function renderBlock(
+  token: Token,
+  live: boolean,
+  key: number,
+  textAsParagraph = false
+): React.ReactNode {
   const inner = (token as Tokens.Generic).tokens as Token[] | undefined;
   switch (token.type) {
     case 'paragraph':
@@ -206,13 +217,19 @@ function renderBlock(token: Token, live: boolean, key: number): React.ReactNode 
           {live && <Cursor />}
         </p>
       );
-    case 'text':
-      return (
-        <React.Fragment key={key}>
+    case 'text': {
+      const content = (
+        <>
           {inner ? renderInline(inner) : decodeEntities((token as Tokens.Text).text)}
           {live && <Cursor />}
-        </React.Fragment>
+        </>
       );
+      return textAsParagraph ? (
+        <p key={key}>{content}</p>
+      ) : (
+        <React.Fragment key={key}>{content}</React.Fragment>
+      );
+    }
     case 'heading': {
       const Tag = `h${Math.min((token as Tokens.Heading).depth + 2, 6)}` as
         | 'h3'
@@ -273,18 +290,26 @@ function renderBlock(token: Token, live: boolean, key: number): React.ReactNode 
 }
 
 // A finished block never re-renders while later blocks stream in: the lexer hands back new
-// token objects on every update, so equality is the source text it covers.
+// token objects on every update, so equality is the source text it covers plus the reference
+// definitions that text may resolve against.
 const Block = React.memo(
-  ({ token, live }: { token: Token; live: boolean }) => <>{renderBlock(token, live, 0)}</>,
-  (a, b) => a.token.raw === b.token.raw && a.live === b.live
+  ({ token, live }: { token: Token; live: boolean; linksKey: string }) => (
+    <>{renderBlock(token, live, 0)}</>
+  ),
+  (a, b) => a.token.raw === b.token.raw && a.live === b.live && a.linksKey === b.linksKey
 );
 
 export function renderReply(markdown: string, opts: RenderReplyOptions = {}): React.ReactElement {
-  const tokens = lexReply(markdown);
+  const { blocks: tokens, linksKey } = lexReply(markdown);
   return (
     <div className="ai-md">
       {tokens.map((token, i) => (
-        <Block key={i} token={token} live={!!opts.streaming && i === tokens.length - 1} />
+        <Block
+          key={i}
+          token={token}
+          linksKey={linksKey}
+          live={!!opts.streaming && i === tokens.length - 1}
+        />
       ))}
     </div>
   );

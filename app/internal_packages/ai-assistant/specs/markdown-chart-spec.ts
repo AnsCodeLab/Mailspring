@@ -143,6 +143,117 @@ describe('niceTicks', function () {
   });
 });
 
+describe('numeric edge cases', function () {
+  const FAST_MS = 500;
+  const allFinite = (host: HTMLElement) => {
+    const nums = Array.from(host.querySelectorAll('svg *'))
+      .flatMap((el) => Array.from(el.attributes))
+      .filter((a) =>
+        ['x', 'y', 'cx', 'cy', 'width', 'height', 'd', 'x1', 'x2', 'y1', 'y2'].includes(a.name)
+      )
+      .map((a) => a.value);
+    return nums.length > 0 && nums.every((v) => !/NaN|Infinity/.test(v));
+  };
+  const draw = (type: string, data: number[], extra: object = {}) => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const labels = data.map((_, i) => `p${i}`);
+    const started = Date.now();
+    ReactDOM.render(
+      renderReply(
+        '```chart\n' +
+          JSON.stringify({ type, labels, series: [{ name: 'x', data }], ...extra }) +
+          '\n```'
+      ),
+      host
+    );
+    const ms = Date.now() - started;
+    return { host, ms };
+  };
+
+  const cases: Array<[string, number[]]> = [
+    ['values a few float steps apart', [0.3, 0.30000000000000004]],
+    ['values a float step apart above 100', [100.1, 100.10000000000001]],
+    ['large values a few units apart', [1766620800001, 1766620800004]],
+    ['tiny values', [0.001, 0.004]],
+    ['the largest accepted values', [1e15, -1e15]],
+  ];
+  for (const [name, data] of cases) {
+    for (const type of ['line', 'area', 'bar']) {
+      it(`draws ${type} charts with ${name} with finite coordinates, quickly`, function () {
+        const { host, ms } = draw(type, data);
+        expect(host.querySelector('svg.ai-chart-svg')).not.toBeNull();
+        expect(allFinite(host)).toBe(true);
+        expect(ms).toBeLessThan(FAST_MS);
+        ReactDOM.unmountComponentAtNode(host);
+        host.remove();
+      });
+    }
+  }
+
+  it('terminates niceTicks for the inputs that used to loop forever', function () {
+    const started = Date.now();
+    for (const [lo, hi] of [
+      [0.3, 0.30000000000000004],
+      [100.1, 100.10000000000001],
+      [1e16, 1e16 + 2],
+      [5e-324, 1e-323],
+    ]) {
+      const ticks = niceTicks(lo, hi);
+      expect(ticks.length).toBeGreaterThan(1);
+      expect(ticks.length).toBeLessThan(13);
+      expect(ticks.every(Number.isFinite)).toBe(true);
+      expect(ticks[0]).toBeLessThan(lo);
+      expect(ticks[ticks.length - 1]).toBeGreaterThan(hi);
+    }
+    expect(Date.now() - started).toBeLessThan(FAST_MS);
+  });
+
+  it('keeps finite, distinct ticks for a tiny but real range', function () {
+    const ticks = niceTicks(1e-80, 1.0000001e-80);
+    expect(ticks.every(Number.isFinite)).toBe(true);
+    expect(new Set(ticks).size).toBe(ticks.length);
+  });
+
+  it('keeps distinct ticks for a narrow range at a large offset', function () {
+    const ticks = niceTicks(1766620800001, 1766620800004);
+    expect(ticks).toEqual([1766620800001, 1766620800002, 1766620800003, 1766620800004]);
+  });
+
+  it('rejects values too large to scale, so a stacked sum cannot overflow', function () {
+    expect(
+      parseChartSpec(
+        spec({
+          type: 'bar',
+          stacked: true,
+          labels: ['a'],
+          series: [
+            { name: 'A', data: [1e308] },
+            { name: 'B', data: [1e308] },
+          ],
+        })
+      ).ok
+    ).toBe(false);
+    expect(
+      parseChartSpec(spec({ type: 'line', labels: ['a'], series: [{ name: 'A', data: [1e16] }] }))
+        .ok
+    ).toBe(false);
+  });
+
+  it('shows small values with significant digits instead of 0', function () {
+    const { host } = draw('bar', [0.001, 0.004], { unit: 'x' });
+    const texts = Array.from(host.querySelectorAll('svg text')).map((t) => t.textContent);
+    expect(texts).toContain('0.004');
+    expect(Array.from(host.querySelectorAll('rect > title')).map((t) => t.textContent)).toEqual([
+      'x, p0: 0.001 x',
+      'x, p1: 0.004 x',
+    ]);
+    expect(host.querySelector('svg').getAttribute('aria-label')).toContain('p1 0.004');
+    ReactDOM.unmountComponentAtNode(host);
+    host.remove();
+  });
+});
+
 describe('chart rendering', function () {
   const hosts: HTMLElement[] = [];
   const mountChart = (body: object | string, opts?: { streaming?: boolean }) => {
