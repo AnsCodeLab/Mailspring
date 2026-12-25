@@ -95,7 +95,7 @@ npx tsc -p ./app --noEmit            => no errors (single pass)
 ## Concerns
 
 - `.ai-code-lang` (10px) remains in `ai-assistant.less`; it sits in the `.ai-md-*` / `.ai-code-*` block that #37 deletes. The acceptance grep for sizes below 12px passes only once #37 lands.
-- `lib/preferences.tsx:973` still has an inline `var(--accent-primary, #6366f1)` and `lib/composer-assist.tsx:190` still reads `✨ AI`. Both files belong to other tickets (#36).
+- `lib/composer-assist.tsx:190` still reads `✨ AI`; that file belongs to #36. (The inline indigo in `lib/preferences.tsx` was replaced in fix round 1.)
 - Spacing: the hover-only actions row sits in the gap to the next turn; its 20px buttons overflow the 16px gap by 2px on each side, so with actions visible they touch the edge of the next turn.
 
 ## Fix round 1

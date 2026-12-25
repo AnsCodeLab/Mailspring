@@ -1,4 +1,4 @@
-// usage: node smoke.js <repo> <outDir> <prefix> <theme: ui-light|ui-dark|...>
+// usage: node screenshot-harness.js <repo> <outDir> <prefix> <theme: ui-light|ui-dark|...>
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

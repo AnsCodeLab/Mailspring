@@ -329,6 +329,7 @@
   // right-aligned bubble with a theme-derived tint.
   .ai-turn {
     display: block;
+    position: relative;
     min-width: 0;
     animation: ai-turn-in 0.15s ease;
 
@@ -486,13 +487,13 @@
     // turn has actions (a streaming turn has none) and nothing shifts when streaming ends.
     // Its buttons are taller than the gap and overflow it symmetrically; the row ignores
     // the pointer until the turn is hovered or focused so it never blocks the next turn.
-    position: relative;
 
     .ai-turn-footer {
       position: absolute;
       top: 100%;
       left: 0;
       right: 0;
+      z-index: 1;
       height: @ai-turn-gap;
       display: flex;
       align-items: center;
