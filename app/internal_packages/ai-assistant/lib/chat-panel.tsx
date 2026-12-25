@@ -1132,13 +1132,15 @@ export default class AIChatPanel extends React.Component<
     const modelName =
       provider === 'claude-cli'
         ? AIConfig.getClaudeCliModel() || localized('Claude CLI (default)')
-        : provider === 'cursor-cli'
-          ? AIConfig.getCursorCliModel() || localized('Cursor CLI (default)')
-          : provider === 'antigravity-cli'
-            ? AIConfig.getAntigravityCliModel() || localized('Antigravity CLI (default)')
-            : provider === 'gemini-cli'
-              ? AIConfig.getGeminiCliModel() || localized('Gemini CLI (default)')
-              : AIConfig.getModel();
+        : provider === 'omp-cli'
+          ? AIConfig.getOmpCliModel() || localized('omp CLI (default)')
+          : provider === 'cursor-cli'
+            ? AIConfig.getCursorCliModel() || localized('Cursor CLI (default)')
+            : provider === 'antigravity-cli'
+              ? AIConfig.getAntigravityCliModel() || localized('Antigravity CLI (default)')
+              : provider === 'gemini-cli'
+                ? AIConfig.getGeminiCliModel() || localized('Gemini CLI (default)')
+                : AIConfig.getModel();
 
     return (
       <div className="ai-float-panel" style={{ width }}>

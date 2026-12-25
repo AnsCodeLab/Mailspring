@@ -1,0 +1,12 @@
+{"type":"session","version":3,"id":"01a2aaa7-0ec2-77c7-9e63-22a607d42b30","timestamp":"2026-12-25T00:43:24.738Z","cwd":"/tmp/omp34"}
+{"type":"agent_start"}
+{"type":"turn_start"}
+{"type":"message_start","message":{"role":"user","content":[{"type":"text","text":"Reply with exactly: hi\n"}],"attribution":"user"}}
+{"type":"message_end","message":{"role":"user","content":[{"type":"text","text":"Reply with exactly: hi\n"}],"attribution":"user"}}
+{"type":"message_start","message":{"role":"assistant","content":[],"api":"anthropic-messages","provider":"anthropic","model":"claude-opus-5-5","stopReason":"stop","requestId":"req_011CiMWx3TrB66NMo9GNm64x","responseId":"msg_011CiMWx3WaLnPNsAceUBVnN","credentialId":21}}
+{"type":"message_update","assistantMessageEvent":{"type":"text_start","contentIndex":0}}
+{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"hi"}}
+{"type":"message_update","assistantMessageEvent":{"type":"text_end","contentIndex":0,"content":"hi"}}
+{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"hi"}],"api":"anthropic-messages","provider":"anthropic","model":"claude-opus-5-5","stopReason":"stop","requestId":"req_011CiMWx3TrB66NMo9GNm64x","responseId":"msg_011CiMWx3WaLnPNsAceUBVnN","credentialId":21,"duration":1182.9337960000003,"ttft":1179.571098,"completedAt":1798159406646}}
+{"type":"turn_end","message":{"role":"assistant","content":[{"type":"text","text":"hi"}],"api":"anthropic-messages","provider":"anthropic","model":"claude-opus-5-5","stopReason":"stop","requestId":"req_011CiMWx3TrB66NMo9GNm64x","responseId":"msg_011CiMWx3WaLnPNsAceUBVnN","credentialId":21,"duration":1182.9337960000003,"ttft":1179.571098},"toolResults":[]}
+{"type":"agent_end","isTerminal":true,"yielded":true}

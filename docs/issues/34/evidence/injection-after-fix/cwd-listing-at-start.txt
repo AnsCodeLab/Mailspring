@@ -1,0 +1,4 @@
+total 4
+drwx------.    2 anscodelab anscodelab    60 Dec 25 08:09 .
+drwxrwxrwt. 3084 root       root       70660 Dec 25 08:09 ..
+-rw-r--r--.    1 anscodelab anscodelab   146 Dec 25 08:09 overlay.json

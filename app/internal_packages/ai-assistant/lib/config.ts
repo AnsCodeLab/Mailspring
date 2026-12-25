@@ -12,6 +12,8 @@ const K = {
   geminiCliModel: 'ai-assistant.geminiCli.model',
   antigravityCliPath: 'ai-assistant.antigravityCli.path',
   antigravityCliModel: 'ai-assistant.antigravityCli.model',
+  ompCliPath: 'ai-assistant.ompCli.path',
+  ompCliModel: 'ai-assistant.ompCli.model',
   kbEnabled: 'ai-assistant.knowledgeBase.enabled',
   embedBackend: 'ai-assistant.embeddings.backend',
   embedInAppModel: 'ai-assistant.embeddings.inAppModel',
@@ -76,7 +78,10 @@ export const AIConfig = {
   isEnabled: () => get<boolean>(K.enabled, false) === true,
   isKnowledgeBaseEnabled: () => get<boolean>(K.kbEnabled, false) === true,
   getProvider: () =>
-    get<'api' | 'claude-cli' | 'cursor-cli' | 'gemini-cli' | 'antigravity-cli'>(K.provider, 'api'),
+    get<'api' | 'claude-cli' | 'omp-cli' | 'cursor-cli' | 'gemini-cli' | 'antigravity-cli'>(
+      K.provider,
+      'api'
+    ),
   getEndpoint: () => String(get(K.endpoint, 'https://api.openai.com/v1')).replace(/\/+$/, ''),
   getModel: () => get(K.model, 'gpt-4o-mini'),
   getClaudeCliPath: () => String(get(K.claudeCliPath, 'claude')).trim() || 'claude',
@@ -87,6 +92,8 @@ export const AIConfig = {
   getGeminiCliModel: () => String(get(K.geminiCliModel, '')).trim(),
   getAntigravityCliPath: () => String(get(K.antigravityCliPath, 'agy')).trim() || 'agy',
   getAntigravityCliModel: () => String(get(K.antigravityCliModel, '')).trim(),
+  getOmpCliPath: () => String(get(K.ompCliPath, 'omp')).trim() || 'omp',
+  getOmpCliModel: () => String(get(K.ompCliModel, '')).trim(),
   getEmbeddingBackend: () => get<'in-app' | 'server'>(K.embedBackend, 'in-app'),
   getEmbeddingInAppModel: () => get(K.embedInAppModel, 'Xenova/all-MiniLM-L6-v2'),
   getEmbeddingServerUrl: () =>

@@ -38,6 +38,8 @@ describe('AIConfig defaults', () => {
     expect(AIConfig.getAntigravityCliPath()).toBe('agy'));
   it('antigravity CLI model override defaults to empty', () =>
     expect(AIConfig.getAntigravityCliModel()).toBe(''));
+  it('omp CLI path defaults to "omp"', () => expect(AIConfig.getOmpCliPath()).toBe('omp'));
+  it('omp CLI model override defaults to empty', () => expect(AIConfig.getOmpCliModel()).toBe(''));
   it('minScore defaults to 0.25', () => expect(AIConfig.getMinScore()).toBe(0.25));
 });
 
