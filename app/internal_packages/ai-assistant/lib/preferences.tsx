@@ -240,6 +240,9 @@ export default class AIPreferences extends React.Component<
   // Key fields whose text was edited since it was loaded or last saved. Only those are written
   // back on blur, so leaving a field that hasn't loaded yet or wasn't typed in never touches the key.
   private _editedKeys = new Set<string>();
+  // Key fields typed in since mount. Unlike _editedKeys this is never cleared, so a keychain read
+  // that finishes late cannot put an older key back over what the user typed or deleted.
+  private _typedKeys = new Set<string>();
 
   componentDidMount() {
     this._loadKey(KEY_API, 'apiKey');
@@ -340,12 +343,13 @@ export default class AIPreferences extends React.Component<
 
   _loadKey = (name: string, field: 'apiKey' | 'webSearchApiKey') => {
     KeyManager.getPassword(name).then((k) => {
-      if (!this._editedKeys.has(name)) this.setState({ [field]: k || '' } as never);
+      if (!this._typedKeys.has(name)) this.setState({ [field]: k || '' } as never);
     });
   };
 
   _editKey = (name: string, field: 'apiKey' | 'webSearchApiKey', value: string) => {
     this._editedKeys.add(name);
+    this._typedKeys.add(name);
     this.setState({ [field]: value } as never);
   };
 

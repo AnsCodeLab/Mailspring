@@ -32,7 +32,6 @@ Compared with the Shortcuts tab: boxed groups, label left and control right, hin
 ## Not verified
 
 - The Windows and macOS looks; no behavior of the real embedding backends (stubbed in specs).
-- Specs for the transports other than omp (claude, cursor, antigravity, gemini) beyond the shared helper; not exercised by a UI spec.
 
 ## Environment note
 
@@ -50,3 +49,4 @@ The worktree's own `app/mailsync` wrapper exits 2 on migrate (relative `app/icu-
 - New specs: five CLI transports write only their own path and model keys; knowledge base (also `Indexer.start` once ready), trash and archive switches in both directions; Prioritize speed re-runs `Indexer.corpusStats`.
 - The two history-style comments were reworded.
 - Behavior change from the dirty flag: focusing and blurring a key field without typing no longer rewrites the same value to the keychain.
+- Key fields also track "typed since mount" (`_typedKeys`, never cleared), so a keychain read that finishes after the user typed and blurred cannot restore an old key. Specs cover typing, blur and deleting before the load finishes, for both fields.

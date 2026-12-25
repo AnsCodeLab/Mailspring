@@ -94,6 +94,29 @@ describe('AI Assistant preferences key fields', () => {
         expect(replace).toHaveBeenCalledWith(key, 'new-key');
       });
 
+      it('keeps typed text when the saved key finishes loading afterwards', async () => {
+        ReactTestUtils.Simulate.change(field(), { target: { value: 'typed' } } as never);
+        await loadKeys();
+        expect(field().value).toBe('typed');
+      });
+
+      it('saves typed text on blur before the load finishes and keeps it after', async () => {
+        ReactTestUtils.Simulate.change(field(), { target: { value: 'typed' } } as never);
+        ReactTestUtils.Simulate.blur(field());
+        expect(replace).toHaveBeenCalledWith(key, 'typed');
+        await loadKeys();
+        expect(field().value).toBe('typed');
+      });
+
+      it('keeps a key deleted before the load finishes deleted and empty', async () => {
+        ReactTestUtils.Simulate.change(field(), { target: { value: '' } } as never);
+        ReactTestUtils.Simulate.blur(field());
+        expect(remove).toHaveBeenCalledWith(key);
+        await loadKeys();
+        expect(field().value).toBe('');
+        expect(replace).not.toHaveBeenCalled();
+      });
+
       it('deletes the key when it is cleared on purpose and left', async () => {
         await loadKeys();
         ReactTestUtils.Simulate.change(field(), { target: { value: '' } } as never);
