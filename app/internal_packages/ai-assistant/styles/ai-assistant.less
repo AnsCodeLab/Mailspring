@@ -65,6 +65,140 @@
       margin-right: 6px;
     }
   }
+
+  // Hints and secondary text use the size Preferences gives .settings-row-hint.
+  .ai-prefs-note,
+  .ai-prefs-lead,
+  .ai-prefs-field-hint,
+  .ai-prefs-inline-hint,
+  .ai-prefs-skill-hint,
+  .ai-prefs-embed-info,
+  .ai-prefs-mode-description,
+  .ai-prefs-source-note,
+  .ai-prefs-status-line,
+  .ai-prefs-backend-status {
+    font-size: @ai-font-secondary;
+    line-height: 1.4;
+    color: @text-color-subtle;
+  }
+
+  .ai-prefs-note {
+    margin: 4px 0 10px;
+  }
+  .ai-prefs-lead {
+    margin: 0 0 10px;
+  }
+  .ai-prefs-field-hint {
+    margin-top: 3px;
+  }
+  .ai-prefs-inline-hint {
+    margin-left: 6px;
+  }
+  .ai-prefs-skill-hint {
+    margin: 2px 0 0 20px;
+  }
+  .ai-prefs-embed-info {
+    margin-bottom: 6px;
+  }
+  .ai-prefs-mode-description {
+    margin-bottom: 8px;
+  }
+  .ai-prefs-source-note {
+    margin-bottom: 10px;
+    font-style: italic;
+  }
+  .ai-prefs-status-line {
+    padding: 10px 0;
+  }
+  .ai-prefs-backend-status {
+    margin-bottom: 6px;
+  }
+
+  .ai-prefs-field-hint.warn,
+  .ai-prefs-inline-hint.warn {
+    color: color-mix(in srgb, @color-warning 60%, @text-color);
+  }
+  .ai-prefs-inline-hint.warn {
+    margin-left: 10px;
+  }
+  .ai-prefs-adv-actions .ai-prefs-inline-hint {
+    margin-left: 0;
+  }
+
+  .ai-prefs-ok,
+  .ai-prefs-test-result.ok {
+    color: color-mix(in srgb, @color-success 70%, @text-color);
+  }
+  .ai-prefs-error,
+  .ai-prefs-test-result.error {
+    color: @color-danger;
+  }
+  .ai-prefs-subtle {
+    color: @text-color-subtle;
+  }
+  .ai-prefs-test-result {
+    font-size: @font-size;
+    font-weight: 500;
+  }
+
+  .ai-prefs-model-row {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+
+    select,
+    input[type='text'] {
+      flex: 1;
+    }
+    .btn {
+      flex-shrink: 0;
+    }
+  }
+
+  .ai-prefs-test-row,
+  .ai-prefs-adv-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .ai-prefs-adv-actions {
+    gap: 12px;
+    margin-top: 12px;
+  }
+
+  .ai-prefs-prefer-speed {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+
+  .ai-prefs-param-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 20px;
+  }
+  .ai-prefs-grid-wrap {
+    margin-top: 10px;
+  }
+
+  .ai-prefs-progress-label {
+    margin-bottom: 4px;
+  }
+  .ai-prefs-progress {
+    width: 100%;
+  }
+  .ai-prefs-actions {
+    margin-top: 6px;
+  }
+  .ai-prefs-block {
+    margin-top: 8px;
+  }
+}
+
+.ai-prefs-root {
+  max-width: 600px;
+  margin: 0 auto;
 }
 
 // ─── RAG mode selector ────────────────────────────────────────────────────────
@@ -1011,12 +1145,7 @@
 
 .ai-adv-summary {
   color: @accent-primary;
-}
-
-.ai-adv-chevron {
-  display: inline-block;
-  transition: transform 0.12s;
-}
-details[open] .ai-adv-chevron {
-  transform: rotate(90deg);
+  cursor: pointer;
+  font-size: @font-size;
+  margin-bottom: 8px;
 }

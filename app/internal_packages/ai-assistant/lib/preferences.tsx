@@ -146,6 +146,8 @@ export default class AIPreferences extends React.Component<
     apiKey: string;
     testing: boolean;
     testResult: string;
+    testOk: boolean;
+    advancedOpen: boolean;
     availableModels: string[];
     loadingModels: boolean;
     indexProgress: { done: number; total: number; running: boolean };
@@ -178,6 +180,8 @@ export default class AIPreferences extends React.Component<
     apiKey: '',
     testing: false,
     testResult: '',
+    testOk: false,
+    advancedOpen: false,
     availableModels: [] as string[],
     loadingModels: false,
     indexProgress: { done: 0, total: 0, running: false },
@@ -385,16 +389,19 @@ export default class AIPreferences extends React.Component<
   };
 
   _test = async () => {
-    this.setState({ testing: true, testResult: '' });
+    this.setState({ testing: true, testResult: '', testOk: false });
     const [r] = await Promise.all([
       AIService.testConnection(),
       new Promise((res) => setTimeout(res, 600)),
     ]);
+    const ok = (r as any).ok === true;
+    const detail = (r as any).error as string | undefined;
     this.setState({
       testing: false,
-      testResult: (r as any).ok
-        ? `✓ ${(r as any).error || localized('Connected')}`
-        : (r as any).error || localized('Failed'),
+      testOk: ok,
+      testResult: ok
+        ? detail || localized('Connected')
+        : localized('Connection failed: %@', detail || localized('no reason given')),
     });
   };
 
@@ -411,7 +418,7 @@ export default class AIPreferences extends React.Component<
       (!presetEmbed && !IN_APP_MODELS.find((m) => m.id === embedSelectValue));
 
     return (
-      <div className="container-ai-assistant" style={{ maxWidth: 600, margin: '0 auto' }}>
+      <div className="container-ai-assistant ai-prefs-root">
         <section>
           <h2>{localized('AI Assistant')}</h2>
           <label>
@@ -446,13 +453,11 @@ export default class AIPreferences extends React.Component<
 
           {AIConfig.getProvider() === 'claude-cli' ? (
             <>
-              <div
-                style={{ fontSize: 12, color: 'var(--text-color-subtle)', margin: '4px 0 10px' }}
-              >
+              <div className="ai-prefs-note">
                 {localized(
                   'Uses your local Claude Code CLI login (subscription, no API key). ' +
-                    'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode ' +
-                    '- use it for chat and composer assist only.'
+                    'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode. ' +
+                    'Use it for chat and composer assist only.'
                 )}
               </div>
               <label>
@@ -466,7 +471,7 @@ export default class AIPreferences extends React.Component<
               </label>
               <label>
                 {localized('Model')}
-                <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                <div className="ai-prefs-model-row">
                   {availableModels.length > 0 ? (
                     <select
                       value={
@@ -475,7 +480,6 @@ export default class AIPreferences extends React.Component<
                           : ''
                       }
                       onChange={(e) => this._set(K.claudeCliModel, e.target.value)}
-                      style={{ flex: 1 }}
                     >
                       <option value="">{localized('CLI default (last used)')}</option>
                       {availableModels.map((m) => (
@@ -489,7 +493,6 @@ export default class AIPreferences extends React.Component<
                       type="text"
                       defaultValue={AIConfig.getClaudeCliModel()}
                       onBlur={(e) => this._set(K.claudeCliModel, e.target.value)}
-                      style={{ flex: 1 }}
                       placeholder={localized('Blank for CLI default, or e.g. sonnet, opus')}
                     />
                   )}
@@ -498,13 +501,12 @@ export default class AIPreferences extends React.Component<
                     onClick={this._fetchModels}
                     disabled={loadingModels}
                     title={localized('Reload models available to your subscription')}
-                    style={{ flexShrink: 0 }}
                   >
-                    {loadingModels ? '…' : '↺'}
+                    {loadingModels ? localized('Refreshing') : localized('Refresh')}
                   </button>
                 </div>
                 {availableModels.length === 0 && !loadingModels && (
-                  <div style={{ fontSize: 11, color: 'var(--text-color-subtle)', marginTop: 3 }}>
+                  <div className="ai-prefs-field-hint">
                     {localized(
                       'Model list unavailable. Run "claude" in a terminal and sign in, then reload.'
                     )}
@@ -516,14 +518,12 @@ export default class AIPreferences extends React.Component<
             // Keyed so switching from another provider remounts the path input instead of
             // showing that provider's value in it (the input is uncontrolled).
             <React.Fragment key="omp-cli">
-              <div
-                style={{ fontSize: 12, color: 'var(--text-color-subtle)', margin: '4px 0 10px' }}
-              >
+              <div className="ai-prefs-note">
                 {localized(
                   'Uses your local omp CLI and the model sign-ins it already holds (no API key). ' +
                     'omp runs with all tools, memory and extensions turned off. ' +
-                    'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode ' +
-                    '- use it for chat and composer assist only.'
+                    'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode. ' +
+                    'Use it for chat and composer assist only.'
                 )}
               </div>
               <label>
@@ -537,7 +537,7 @@ export default class AIPreferences extends React.Component<
               </label>
               <label>
                 {localized('Model')}
-                <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                <div className="ai-prefs-model-row">
                   {availableModels.length > 0 ? (
                     <select
                       value={
@@ -546,7 +546,6 @@ export default class AIPreferences extends React.Component<
                           : ''
                       }
                       onChange={(e) => this._set(K.ompCliModel, e.target.value)}
-                      style={{ flex: 1 }}
                     >
                       <option value="">{localized('omp default')}</option>
                       {availableModels.map((m) => (
@@ -560,7 +559,6 @@ export default class AIPreferences extends React.Component<
                       type="text"
                       defaultValue={AIConfig.getOmpCliModel()}
                       onBlur={(e) => this._set(K.ompCliModel, e.target.value)}
-                      style={{ flex: 1 }}
                       placeholder={localized(
                         'Blank for omp default, or e.g. anthropic/claude-sonnet-5-5'
                       )}
@@ -571,13 +569,12 @@ export default class AIPreferences extends React.Component<
                     onClick={this._fetchModels}
                     disabled={loadingModels}
                     title={localized('Reload models available in omp')}
-                    style={{ flexShrink: 0 }}
                   >
-                    {loadingModels ? '…' : '↺'}
+                    {loadingModels ? localized('Refreshing') : localized('Refresh')}
                   </button>
                 </div>
                 {availableModels.length === 0 && !loadingModels && (
-                  <div style={{ fontSize: 11, color: 'var(--text-color-subtle)', marginTop: 3 }}>
+                  <div className="ai-prefs-field-hint">
                     {localized(
                       'Model list unavailable. Run "omp" in a terminal and sign in, then reload.'
                     )}
@@ -587,13 +584,11 @@ export default class AIPreferences extends React.Component<
             </React.Fragment>
           ) : AIConfig.getProvider() === 'cursor-cli' ? (
             <>
-              <div
-                style={{ fontSize: 12, color: 'var(--text-color-subtle)', margin: '4px 0 10px' }}
-              >
+              <div className="ai-prefs-note">
                 {localized(
                   'Uses your local Cursor Agent CLI login (subscription, no API key). ' +
-                    'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode ' +
-                    '- use it for chat and composer assist only.'
+                    'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode. ' +
+                    'Use it for chat and composer assist only.'
                 )}
               </div>
               <label>
@@ -607,7 +602,7 @@ export default class AIPreferences extends React.Component<
               </label>
               <label>
                 {localized('Model')}
-                <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                <div className="ai-prefs-model-row">
                   {availableModels.length > 0 ? (
                     <select
                       value={
@@ -616,7 +611,6 @@ export default class AIPreferences extends React.Component<
                           : ''
                       }
                       onChange={(e) => this._set(K.cursorCliModel, e.target.value)}
-                      style={{ flex: 1 }}
                     >
                       <option value="">{localized('CLI default (last used)')}</option>
                       {availableModels.map((m) => (
@@ -630,7 +624,6 @@ export default class AIPreferences extends React.Component<
                       type="text"
                       defaultValue={AIConfig.getCursorCliModel()}
                       onBlur={(e) => this._set(K.cursorCliModel, e.target.value)}
-                      style={{ flex: 1 }}
                       placeholder={localized('Blank for CLI default, or e.g. gpt-5')}
                     />
                   )}
@@ -639,13 +632,12 @@ export default class AIPreferences extends React.Component<
                     onClick={this._fetchModels}
                     disabled={loadingModels}
                     title={localized('Reload models available to your subscription')}
-                    style={{ flexShrink: 0 }}
                   >
-                    {loadingModels ? '…' : '↺'}
+                    {loadingModels ? localized('Refreshing') : localized('Refresh')}
                   </button>
                 </div>
                 {availableModels.length === 0 && !loadingModels && (
-                  <div style={{ fontSize: 11, color: 'var(--text-color-subtle)', marginTop: 3 }}>
+                  <div className="ai-prefs-field-hint">
                     {localized(
                       'Model list unavailable. Run "agent login" in a terminal, then reload.'
                     )}
@@ -655,9 +647,7 @@ export default class AIPreferences extends React.Component<
             </>
           ) : AIConfig.getProvider() === 'antigravity-cli' ? (
             <>
-              <div
-                style={{ fontSize: 12, color: 'var(--text-color-subtle)', margin: '4px 0 10px' }}
-              >
+              <div className="ai-prefs-note">
                 {localized(
                   'Uses your local Google Antigravity CLI (agy). Sign in once with "agy", then chat ' +
                     'and composer assist work without an API key. Agent skills are not available in this mode. ' +
@@ -675,7 +665,7 @@ export default class AIPreferences extends React.Component<
               </label>
               <label>
                 {localized('Model')}
-                <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                <div className="ai-prefs-model-row">
                   {availableModels.length > 0 ? (
                     <select
                       value={
@@ -684,7 +674,6 @@ export default class AIPreferences extends React.Component<
                           : ''
                       }
                       onChange={(e) => this._set(K.antigravityCliModel, e.target.value)}
-                      style={{ flex: 1 }}
                     >
                       <option value="">{localized('CLI default')}</option>
                       {availableModels.map((m) => (
@@ -698,7 +687,6 @@ export default class AIPreferences extends React.Component<
                       type="text"
                       defaultValue={AIConfig.getAntigravityCliModel()}
                       onBlur={(e) => this._set(K.antigravityCliModel, e.target.value)}
-                      style={{ flex: 1 }}
                       placeholder={localized(
                         'Blank for CLI default, or e.g. gemini-3.6-flash-medium'
                       )}
@@ -709,12 +697,11 @@ export default class AIPreferences extends React.Component<
                     onClick={this._fetchModels}
                     disabled={loadingModels}
                     title={localized('Reload models from agy models')}
-                    style={{ flexShrink: 0 }}
                   >
-                    {loadingModels ? '…' : '↺'}
+                    {loadingModels ? localized('Refreshing') : localized('Refresh')}
                   </button>
                 </div>
-                <div style={{ fontSize: 11, color: 'var(--text-color-subtle)', marginTop: 3 }}>
+                <div className="ai-prefs-field-hint">
                   {localized(
                     'Install Antigravity CLI from https://antigravity.google/docs/getting-started then run "agy" to sign in.'
                   )}
@@ -723,12 +710,10 @@ export default class AIPreferences extends React.Component<
             </>
           ) : AIConfig.getProvider() === 'gemini-cli' ? (
             <>
-              <div
-                style={{ fontSize: 12, color: 'var(--text-color-subtle)', margin: '4px 0 10px' }}
-              >
+              <div className="ai-prefs-note">
                 {localized(
                   'Uses your local Gemini CLI (npm i -g @google/gemini-cli) with GEMINI_API_KEY, Vertex, or ' +
-                    'Code Assist Standard/Enterprise. Free Google login was replaced by Antigravity CLI — prefer ' +
+                    'Code Assist Standard/Enterprise. Free Google login was replaced by Antigravity CLI, so prefer ' +
                     'that transport for subscription/login. Agent skills are not available in this mode.'
                 )}
               </div>
@@ -743,7 +728,7 @@ export default class AIPreferences extends React.Component<
               </label>
               <label>
                 {localized('Model')}
-                <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                <div className="ai-prefs-model-row">
                   {availableModels.length > 0 ? (
                     <select
                       value={
@@ -752,7 +737,6 @@ export default class AIPreferences extends React.Component<
                           : ''
                       }
                       onChange={(e) => this._set(K.geminiCliModel, e.target.value)}
-                      style={{ flex: 1 }}
                     >
                       <option value="">{localized('CLI default')}</option>
                       {availableModels.map((m) => (
@@ -766,7 +750,6 @@ export default class AIPreferences extends React.Component<
                       type="text"
                       defaultValue={AIConfig.getGeminiCliModel()}
                       onBlur={(e) => this._set(K.geminiCliModel, e.target.value)}
-                      style={{ flex: 1 }}
                       placeholder={localized('Blank for CLI default, or e.g. gemini-2.5-flash')}
                     />
                   )}
@@ -775,12 +758,11 @@ export default class AIPreferences extends React.Component<
                     onClick={this._fetchModels}
                     disabled={loadingModels}
                     title={localized('Reload curated Gemini model list')}
-                    style={{ flexShrink: 0 }}
                   >
-                    {loadingModels ? '…' : '↺'}
+                    {loadingModels ? localized('Refreshing') : localized('Refresh')}
                   </button>
                 </div>
-                <div style={{ fontSize: 11, color: 'var(--text-color-subtle)', marginTop: 3 }}>
+                <div className="ai-prefs-field-hint">
                   {localized(
                     'Install with npm i -g @google/gemini-cli. For free Google login use Antigravity CLI instead; API key / Vertex / Standard+Enterprise still work here.'
                   )}
@@ -827,14 +809,13 @@ export default class AIPreferences extends React.Component<
               </label>
               <label>
                 {localized('Model')}
-                <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                <div className="ai-prefs-model-row">
                   {availableModels.length > 0 ? (
                     <select
                       value={modelInList ? currentModel : '__manual__'}
                       onChange={(e) => {
                         if (e.target.value !== '__manual__') this._set(K.model, e.target.value);
                       }}
-                      style={{ flex: 1 }}
                     >
                       {availableModels.map((m) => (
                         <option key={m} value={m}>
@@ -848,7 +829,6 @@ export default class AIPreferences extends React.Component<
                       type="text"
                       defaultValue={currentModel}
                       onBlur={(e) => this._set(K.model, e.target.value)}
-                      style={{ flex: 1 }}
                       placeholder="e.g. gpt-4o-mini"
                     />
                   )}
@@ -857,13 +837,12 @@ export default class AIPreferences extends React.Component<
                     onClick={this._fetchModels}
                     disabled={loadingModels}
                     title={localized('Reload models from endpoint')}
-                    style={{ flexShrink: 0 }}
                   >
-                    {loadingModels ? '…' : '↺'}
+                    {loadingModels ? localized('Refreshing') : localized('Refresh')}
                   </button>
                 </div>
                 {availableModels.length === 0 && !loadingModels && (
-                  <div style={{ fontSize: 11, color: 'var(--text-color-subtle)', marginTop: 3 }}>
+                  <div className="ai-prefs-field-hint">
                     {localized('Connect to endpoint to load available models')}
                   </div>
                 )}
@@ -880,20 +859,12 @@ export default class AIPreferences extends React.Component<
             </>
           )}
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="ai-prefs-test-row">
             <button className="btn" onClick={this._test} disabled={this.state.testing}>
               {this.state.testing ? localized('Testing…') : localized('Test connection')}
             </button>
             {this.state.testResult && (
-              <span
-                style={{
-                  fontSize: 13,
-                  fontWeight: 500,
-                  color: this.state.testResult.includes('✓')
-                    ? 'var(--color-success, green)'
-                    : 'var(--color-danger, red)',
-                }}
-              >
+              <span className={`ai-prefs-test-result ${this.state.testOk ? 'ok' : 'error'}`}>
                 {this.state.testResult}
               </span>
             )}
@@ -921,19 +892,15 @@ export default class AIPreferences extends React.Component<
             </select>
           </label>
           {AIConfig.isKnowledgeBaseEnabled() && this.state.backendStatus !== 'idle' && (
-            <div style={{ marginBottom: 6, fontSize: 12 }}>
+            <div className="ai-prefs-backend-status">
               {this.state.backendStatus === 'checking' && (
-                <span style={{ color: 'var(--text-color-subtle)' }}>
-                  {localized('Checking backend…')}
-                </span>
+                <span className="ai-prefs-subtle">{localized('Checking backend…')}</span>
               )}
               {this.state.backendStatus === 'ready' && (
-                <span style={{ color: 'var(--color-success, green)' }}>
-                  {localized('Backend ready ✓')}
-                </span>
+                <span className="ai-prefs-ok">{localized('Backend ready')}</span>
               )}
               {this.state.backendStatus === 'error' && (
-                <span style={{ color: 'var(--color-danger, red)' }}>
+                <span className="ai-prefs-error">
                   {localized('Backend unavailable: ')}
                   {this.state.backendError}
                 </span>
@@ -974,7 +941,7 @@ export default class AIPreferences extends React.Component<
                 </label>
               )}
               {!isCustomEmbed && (
-                <div style={{ fontSize: 12, color: 'var(--text-color-subtle)', marginBottom: 6 }}>
+                <div className="ai-prefs-embed-info">
                   {(() => {
                     const preset = IN_APP_MODELS.find((m) => m.id === embedSelectValue);
                     return preset ? (
@@ -1010,8 +977,8 @@ export default class AIPreferences extends React.Component<
             </>
           )}
           {AIConfig.isKnowledgeBaseEnabled() && (
-            <div id="ai-index-progress" style={{ marginTop: 8 }}>
-              <div style={{ marginBottom: 4 }}>
+            <div id="ai-index-progress" className="ai-prefs-block">
+              <div className="ai-prefs-progress-label">
                 {localized(
                   'Indexed %@ / %@',
                   String(this.state.indexProgress.done),
@@ -1023,10 +990,10 @@ export default class AIPreferences extends React.Component<
                 <progress
                   value={this.state.indexProgress.done}
                   max={this.state.indexProgress.total}
-                  style={{ width: '100%' }}
+                  className="ai-prefs-progress"
                 />
               )}
-              <div style={{ marginTop: 6 }}>
+              <div className="ai-prefs-actions">
                 <button className="btn" onClick={this._reindex} disabled={this.state.reindexing}>
                   {localized('Re-index')}
                 </button>{' '}
@@ -1040,16 +1007,14 @@ export default class AIPreferences extends React.Component<
 
         <section>
           <h3>{localized('RAG and agent parameters')}</h3>
-          <details>
-            <summary
-              className="ai-adv-summary"
-              style={{
-                cursor: 'pointer',
-                fontSize: 12,
-                marginBottom: 8,
-              }}
-            >
-              <span className="ai-adv-chevron">▸</span> {localized('Advanced settings')}
+          <details
+            open={this.state.advancedOpen}
+            onToggle={(e) => this.setState({ advancedOpen: (e.target as HTMLDetailsElement).open })}
+          >
+            <summary className="ai-adv-summary" aria-expanded={this.state.advancedOpen}>
+              {this.state.advancedOpen
+                ? localized('Hide advanced settings')
+                : localized('Show advanced settings')}
             </summary>
             {(() => {
               const { adv, ragMode, preferSpeed, autoTuning, autoTuneStats, autoTuneValues } =
@@ -1062,34 +1027,15 @@ export default class AIPreferences extends React.Component<
               const histChars = Math.round(adv.contextBudget * adv.historyFraction);
               const ctxChars = adv.contextBudget - histChars;
               const hint = (msg: string, warn = false) => (
-                <div
-                  style={{
-                    fontSize: 11,
-                    marginTop: 3,
-                    color: warn ? 'var(--color-warning, #c0832a)' : 'var(--text-color-subtle)',
-                  }}
-                >
-                  {msg}
-                </div>
+                <div className={`ai-prefs-field-hint${warn ? ' warn' : ''}`}>{msg}</div>
               );
               const roVal = (v: number | string) => <div className="ai-param-readonly">{v}</div>;
 
               // Read-only param grid (default + auto-tune modes)
               const readOnlyGrid = (values: AutoTuneResult, sourceNote?: string) => (
-                <div style={{ marginTop: 10 }}>
-                  {sourceNote && (
-                    <div
-                      style={{
-                        fontSize: 11,
-                        color: 'var(--text-color-subtle)',
-                        marginBottom: 10,
-                        fontStyle: 'italic',
-                      }}
-                    >
-                      {sourceNote}
-                    </div>
-                  )}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 20px' }}>
+                <div className="ai-prefs-grid-wrap">
+                  {sourceNote && <div className="ai-prefs-source-note">{sourceNote}</div>}
+                  <div className="ai-prefs-param-grid">
                     <label>
                       {localized('Chunk size (chars)')}
                       {roVal(values.chunkSize)}
@@ -1117,7 +1063,9 @@ export default class AIPreferences extends React.Component<
                     <label>
                       {localized('Context budget (chars)')}
                       {roVal(values.contextBudget.toLocaleString())}
-                      {hint(`≈ ${Math.round(values.contextBudget / 4).toLocaleString()} tokens`)}
+                      {hint(
+                        `About ${Math.round(values.contextBudget / 4).toLocaleString()} tokens`
+                      )}
                     </label>
                     <label>
                       {localized('History fraction')}
@@ -1148,8 +1096,8 @@ export default class AIPreferences extends React.Component<
               const _adv = (field: keyof typeof adv, val: number) =>
                 this.setState({ adv: { ...this.state.adv, [field]: val } });
               const editableGrid = (
-                <div key={this.state.advancedResetKey} style={{ marginTop: 10 }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 20px' }}>
+                <div key={this.state.advancedResetKey} className="ai-prefs-grid-wrap">
+                  <div className="ai-prefs-param-grid">
                     <label>
                       {localized('Chunk size (chars)')}
                       <input
@@ -1162,7 +1110,7 @@ export default class AIPreferences extends React.Component<
                         onBlur={(e) => this._set(K.chunkSize, Number(e.target.value))}
                       />
                       {adv.chunkSize < 400
-                        ? hint('Very small — may split topic mid-sentence', true)
+                        ? hint('Very small: may split a topic mid-sentence', true)
                         : adv.chunkSize > 2000
                           ? hint('Large chunks reduce retrieval precision', true)
                           : hint(
@@ -1181,14 +1129,14 @@ export default class AIPreferences extends React.Component<
                         onBlur={(e) => this._set(K.chunkOverlap, Number(e.target.value))}
                       />
                       {adv.chunkOverlap >= adv.chunkSize * 0.5
-                        ? hint(`${overlapPct}% of chunk — overlap > 50% bloats the index`, true)
+                        ? hint(`${overlapPct}% of chunk. Overlap above 50% bloats the index.`, true)
                         : adv.chunkOverlap < adv.chunkSize * 0.08
                           ? hint(
-                              `${overlapPct}% of chunk — low overlap may miss context at boundaries`,
+                              `${overlapPct}% of chunk. Low overlap may miss context at boundaries.`,
                               true
                             )
                           : hint(
-                              `${overlapPct}% of chunk — text shared between adjacent segments to preserve context.`
+                              `${overlapPct}% of chunk: text shared between adjacent segments to preserve context.`
                             )}
                     </label>
                     <label>
@@ -1203,7 +1151,7 @@ export default class AIPreferences extends React.Component<
                       />
                       {kbChars > adv.contextBudget * 0.7
                         ? hint(
-                            `~${kbChars.toLocaleString()} chars of KB — may crowd out thread content. Raise context budget or lower K.`,
+                            `~${kbChars.toLocaleString()} chars of KB may crowd out thread content. Raise context budget or lower K.`,
                             true
                           )
                         : hint(
@@ -1242,11 +1190,11 @@ export default class AIPreferences extends React.Component<
                       />
                       {adv.contextBudget < 8000
                         ? hint(
-                            `≈ ${Math.round(adv.contextBudget / 4).toLocaleString()} tokens — threads will be heavily truncated`,
+                            `About ${Math.round(adv.contextBudget / 4).toLocaleString()} tokens. Threads will be heavily truncated.`,
                             true
                           )
                         : hint(
-                            `≈ ${Math.round(adv.contextBudget / 4).toLocaleString()} tokens · History ${histChars.toLocaleString()} / Thread+KB ${ctxChars.toLocaleString()} chars`
+                            `About ${Math.round(adv.contextBudget / 4).toLocaleString()} tokens · History ${histChars.toLocaleString()} / Thread+KB ${ctxChars.toLocaleString()} chars`
                           )}
                     </label>
                     <label>
@@ -1262,12 +1210,12 @@ export default class AIPreferences extends React.Component<
                       />
                       {adv.historyFraction > 0.6
                         ? hint(
-                            `${Math.round(adv.historyFraction * 100)}% for history — little budget left for email context`,
+                            `${Math.round(adv.historyFraction * 100)}% for history. Little budget left for email context.`,
                             true
                           )
                         : adv.historyFraction < 0.15
                           ? hint(
-                              `${Math.round(adv.historyFraction * 100)}% for history — AI may lose track of earlier turns`,
+                              `${Math.round(adv.historyFraction * 100)}% for history. AI may lose track of earlier turns.`,
                               true
                             )
                           : hint(
@@ -1285,12 +1233,14 @@ export default class AIPreferences extends React.Component<
                         onBlur={(e) => this._set(K.maxAgentSteps, Number(e.target.value))}
                       />
                       {adv.maxAgentSteps <= 2
-                        ? hint('Very low — only simple single-tool lookups', true)
+                        ? hint('Very low: only simple single-tool lookups', true)
                         : adv.maxAgentSteps >= 15
-                          ? hint('High — may be slow for simple questions', true)
+                          ? hint('High: may be slow for simple questions', true)
                           : adv.maxAgentSteps <= 5
                             ? hint('Good for quick lookups. Raise to 8+ for multi-step research.')
-                            : hint('Good for multi-hop research (search → read → summarise).')}
+                            : hint(
+                                'Good for multi-hop research (search, then read, then summarise).'
+                              )}
                     </label>
                     <label>
                       {localized('Web search results')}
@@ -1303,17 +1253,17 @@ export default class AIPreferences extends React.Component<
                         onBlur={(e) => this._set(K.webSearchResults, Number(e.target.value))}
                       />
                       {adv.webSearchResults < 3
-                        ? hint('Too few — AI may miss important results', true)
+                        ? hint('Too few: AI may miss important results', true)
                         : adv.webSearchResults > 15
-                          ? hint('Many results add noise. 5–10 is usually optimal.', true)
+                          ? hint('Many results add noise. 5 to 10 is usually optimal.', true)
                           : hint('Number of snippets passed to the AI per web search call.')}
                     </label>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 12 }}>
+                  <div className="ai-prefs-adv-actions">
                     <button className="btn" onClick={this._resetAdvanced}>
                       {localized('Reset to defaults')}
                     </button>
-                    <span style={{ fontSize: 11, color: 'var(--text-color-subtle)' }}>
+                    <span className="ai-prefs-inline-hint">
                       {localized(
                         'Chunk size or overlap changes require re-indexing the knowledge base.'
                       )}
@@ -1323,7 +1273,7 @@ export default class AIPreferences extends React.Component<
               );
 
               return (
-                <div style={{ marginTop: 10 }}>
+                <div className="ai-prefs-grid-wrap">
                   {/* Mode selector */}
                   <div className="ai-rag-mode-selector">
                     {(
@@ -1344,7 +1294,7 @@ export default class AIPreferences extends React.Component<
                   </div>
 
                   {/* Mode descriptions */}
-                  <div style={{ fontSize: 11, color: 'var(--text-color-subtle)', marginBottom: 8 }}>
+                  <div className="ai-prefs-mode-description">
                     {ragMode === 'default' &&
                       localized('Uses proven defaults that work well for most email setups.')}
                     {ragMode === 'auto-tune' &&
@@ -1358,15 +1308,7 @@ export default class AIPreferences extends React.Component<
                   {ragMode === 'default' && readOnlyGrid(RAG_DEFAULTS as AutoTuneResult)}
 
                   {ragMode === 'auto-tune' && (
-                    <label
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        fontSize: 12,
-                        marginBottom: 4,
-                      }}
-                    >
+                    <label className="ai-prefs-prefer-speed">
                       <input
                         type="checkbox"
                         checked={preferSpeed}
@@ -1378,13 +1320,7 @@ export default class AIPreferences extends React.Component<
 
                   {ragMode === 'auto-tune' &&
                     (autoTuning ? (
-                      <div
-                        style={{
-                          fontSize: 12,
-                          color: 'var(--text-color-subtle)',
-                          padding: '10px 0',
-                        }}
-                      >
+                      <div className="ai-prefs-status-line">
                         {localized('Computing from your indexed emails…')}
                       </div>
                     ) : autoTuneValues && autoTuneStats ? (
@@ -1393,25 +1329,19 @@ export default class AIPreferences extends React.Component<
                           autoTuneValues,
                           autoTuneDescription(autoTuneStats, AIConfig.getModel(), preferSpeed)
                         )}
-                        <div style={{ marginTop: 8 }}>
+                        <div className="ai-prefs-block">
                           <button className="btn" onClick={this._runAutoTune}>
                             {localized('Recompute')}
                           </button>
                           {autoTuneStats.messageCount === 0 && (
-                            <span
-                              style={{
-                                fontSize: 11,
-                                marginLeft: 10,
-                                color: 'var(--color-warning, #c0832a)',
-                              }}
-                            >
-                              {localized('No emails indexed yet — index first for best results.')}
+                            <span className="ai-prefs-inline-hint warn">
+                              {localized('No emails indexed yet. Index first for best results.')}
                             </span>
                           )}
                         </div>
                       </div>
                     ) : (
-                      <div style={{ marginTop: 8 }}>
+                      <div className="ai-prefs-block">
                         <button className="btn" onClick={this._runAutoTune}>
                           {localized('Compute now')}
                         </button>
@@ -1478,13 +1408,7 @@ export default class AIPreferences extends React.Component<
                       <label>
                         {localized('API key')}
                         {preset?.keyUrl && (
-                          <span
-                            style={{
-                              fontSize: 11,
-                              color: 'var(--text-color-subtle)',
-                              marginLeft: 6,
-                            }}
-                          >
+                          <span className="ai-prefs-inline-hint">
                             {localized('Get one at')}{' '}
                             <a
                               href={preset.keyUrl}
@@ -1512,7 +1436,7 @@ export default class AIPreferences extends React.Component<
 
         <section>
           <h3>{localized('Agent skills')}</h3>
-          <p style={{ fontSize: 12, color: 'var(--text-color-subtle)', marginBottom: 10 }}>
+          <p className="ai-prefs-lead">
             {localized(
               'Archive and Trash actions require explicit confirmation before executing. All are enabled by default and can be turned off here.'
             )}
@@ -1525,14 +1449,7 @@ export default class AIPreferences extends React.Component<
               onChange={(e) => this._set(K.skillSendEmail, e.target.checked)}
             />{' '}
             {localized('Send email')}
-            <div
-              style={{
-                fontSize: 11,
-                color: 'var(--text-color-subtle)',
-                marginTop: 2,
-                marginLeft: 20,
-              }}
-            >
+            <div className="ai-prefs-skill-hint">
               {localized(
                 'Allow the AI to compose emails and open them in the Composer for review before sending.'
               )}
@@ -1546,14 +1463,7 @@ export default class AIPreferences extends React.Component<
               onChange={(e) => this._set(K.skillTrashThread, e.target.checked)}
             />{' '}
             {localized('Move threads to Trash')}
-            <div
-              style={{
-                fontSize: 11,
-                color: 'var(--text-color-subtle)',
-                marginTop: 2,
-                marginLeft: 20,
-              }}
-            >
+            <div className="ai-prefs-skill-hint">
               {localized(
                 'Allow the AI to move threads to Trash. Threads remain recoverable from the Trash folder.'
               )}
@@ -1567,14 +1477,7 @@ export default class AIPreferences extends React.Component<
               onChange={(e) => this._set(K.skillArchiveThread, e.target.checked)}
             />{' '}
             {localized('Archive threads')}
-            <div
-              style={{
-                fontSize: 11,
-                color: 'var(--text-color-subtle)',
-                marginTop: 2,
-                marginLeft: 20,
-              }}
-            >
+            <div className="ai-prefs-skill-hint">
               {localized('Allow the AI to archive threads.')}
             </div>
           </label>
