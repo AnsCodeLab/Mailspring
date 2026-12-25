@@ -357,6 +357,8 @@ function buildPackagerOptions() {
       // specific (large) module bits we know we don't need
       /node_modules[/]+less[/]+dist$/,
       /node_modules[/]+react[/]+dist$/,
+      // highlight.js is loaded from lib/ (CommonJS); its ESM build, themes and SCSS are unused.
+      /node_modules[/]+highlight\.js[/]+(es|styles|scss)$/,
       /node_modules[/].*[/]tests?$/,
       /node_modules[/].*[/]coverage$/,
       /node_modules[/].*[/]benchmark$/,
