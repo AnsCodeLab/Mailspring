@@ -60,3 +60,20 @@ Preferences → AI Assistant renders with the same component kit as every other 
 - **Checks:** `npm run lint:check` and `npx tsc -p ./app --noEmit`.
 - **Screenshots:** `xvfb-run -a -s "-screen 0 1600x3000x24" node docs/issues/42/screenshot-harness.js <repo> docs/issues/44 <before|after> <ui-light|ui-dark>`. Take before (origin/master) and after, in light and dark, and compare against the Shortcuts tab.
 - **Write-ups:** test-cases.md and test-results.md in `docs/issues/44/`.
+
+## Plan review verdict and binding rulings
+
+The review is APPROVE WITH RULINGS; see `plan-review.md` (all 17 findings). These rulings override the mapping above where they conflict:
+
+1. **No gating:** don't gate sections behind "Enable AI assistant". Every section renders as it does today.
+2. **Switch handlers:** a `Switch` `onChange` toggles by negating the current config value and never reads the event. This applies to all seven toggles.
+3. **Field classes:**
+   - Text inputs drop `type="text"` and take `className="text-field"`.
+   - Number and password inputs stay bordered and do not get `text-field`, which avoids the row-press `InvalidStateError` on number inputs.
+   - The shared kit is not changed.
+4. **Acceptance spec:** use the selectors and tab state named in `plan-review.md`, not "no native select". `TextSelect` renders a native select.
+5. **Missing controls:** cover every control and state the review lists as missing from the mapping, including the API provider select, Re-index and Clear index, the progress bar, the Hugging Face model field, Prioritize speed and Recompute.
+6. **Advanced toggle:** "Show/Hide advanced settings" is a row inside the RAG box, not a `headingAction`.
+7. **Markup:** use fragments rather than wrapper `<section>`/`<div>`. Keep the three React keys that protect uncontrolled inputs.
+8. **Screenshots:** copy the #42 harness to `docs/issues/44/screenshot-harness.js` and make sure the advanced section is expanded when captured.
+9. **Out of scope:** the bug where the web search API key is cleared on blur goes to its own issue, not this ticket.
