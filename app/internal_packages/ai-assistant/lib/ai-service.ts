@@ -2,6 +2,7 @@ import { KeyManager } from 'mailspring-exports';
 import { AIConfig, KEY_API } from './config';
 import { parseSSEChunk, extractDelta } from './sse';
 import { ClaudeCliService } from './claude-cli-service';
+import { OmpCliService } from './omp-cli-service';
 import { CursorCliService } from './cursor-cli-service';
 import { GeminiCliService } from './gemini-cli-service';
 import { AntigravityCliService } from './antigravity-cli-service';
@@ -26,6 +27,7 @@ export function isCliProvider(
 ): boolean {
   return (
     provider === 'claude-cli' ||
+    provider === 'omp-cli' ||
     provider === 'cursor-cli' ||
     provider === 'gemini-cli' ||
     provider === 'antigravity-cli'
@@ -36,8 +38,10 @@ const CLI_SKILLS_UNSUPPORTED =
   'CLI mode does not support agent skills (tool calling). Switch the provider to ' +
   '"OpenAI-compatible API" in Preferences > AI Assistant to use Send Email, Search Mailbox, etc.';
 
-function cliChatService() {
-  const provider = AIConfig.getProvider();
+export function cliChatService(
+  provider: ReturnType<typeof AIConfig.getProvider> = AIConfig.getProvider()
+) {
+  if (provider === 'omp-cli') return OmpCliService;
   if (provider === 'antigravity-cli') return AntigravityCliService;
   if (provider === 'gemini-cli') return GeminiCliService;
   if (provider === 'cursor-cli') return CursorCliService;
