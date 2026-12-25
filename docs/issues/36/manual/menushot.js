@@ -1,0 +1,22 @@
+module.exports = async ({ app, main, find, shot, sleep }) => {
+  await sleep(3000);
+  await main.evaluate(() => $m.Actions.composeReply({ threadId: 't1', messageId: 'm1', type: 'reply', behavior: 'prefer-existing', popout: true }));
+  const comp = await find('composer', 30000);
+  const btn = comp.locator('.composer-ai-assist button');
+  await btn.waitFor({ timeout: 30000 });
+  await sleep(2500);
+  await btn.click();
+  await comp.locator('.ai-assist-menu').waitFor();
+  await comp.keyboard.press('ArrowDown');
+  await sleep(300);
+  console.log('menu font sizes', JSON.stringify(await comp.evaluate(() => [...document.querySelectorAll('.ai-assist-menu .item')].map((e) => getComputedStyle(e).fontSize).filter((v, i, a) => a.indexOf(v) === i))), 'theme', await comp.evaluate(() => document.documentElement.className || document.body.className));
+  await shot(comp, process.env.SHOT);
+  await comp.keyboard.press('Escape');
+  await sleep(200);
+  await comp.evaluate(() => Object.values($m.DraftStore._draftSessions)[0].changes.add({ body: '<div>SLOWTEST x</div>' }));
+  await sleep(500);
+  await btn.click(); await comp.locator('.ai-assist-menu [role=menuitem]', { hasText: 'Make shorter' }).click();
+  await sleep(1500);
+  await shot(comp, process.env.SHOT + '-busy', '.composer-ai-assist');
+  console.log('spinner animation', await comp.evaluate(() => getComputedStyle(document.querySelector('.ai-assist-spinner .dot')).animationName));
+};

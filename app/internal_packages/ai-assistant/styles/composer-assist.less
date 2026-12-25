@@ -1,0 +1,78 @@
+@import 'ui-variables';
+
+// Rules for the composer AI menu markup that ai-assistant.less does not cover: grouping,
+// keyboard focus and the Cancel state. The menu is portalled into <body>.
+
+.ai-assist-menu {
+  .divider {
+    height: 1px;
+    margin: 4px 0;
+    background: @border-color-divider;
+  }
+
+  .item {
+    &.active,
+    &:focus {
+      outline: none;
+      background: color-mix(in srgb, @accent-primary 10%, @background-primary);
+      color: @accent-primary;
+    }
+  }
+}
+
+.composer-ai-assist .ai-assist-cancel {
+  color: var(--color-danger, #d9534f);
+}
+
+// ─── Preferences > AI Assistant > Composer commands ───────────────────────────
+
+.container-ai-assistant .composer-instructions {
+  .composer-instructions-note {
+    font-size: 12px;
+    color: @text-color-subtle;
+    margin: 0 0 12px;
+  }
+
+  .composer-instruction {
+    margin-bottom: 12px;
+
+    label {
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+
+    textarea {
+      display: block;
+      width: 100%;
+      box-sizing: border-box;
+      resize: vertical;
+      padding: 4px @padding-xs-horizontal;
+      font-family: inherit;
+      font-size: 13px;
+      line-height: 1.4;
+      background: @input-bg;
+      color: @text-color;
+      border: 1px solid @input-border-color;
+      border-radius: @border-radius-base;
+
+      &::placeholder {
+        color: @text-color-subtle;
+      }
+    }
+  }
+
+  .composer-instruction-reset {
+    margin-top: 2px;
+    padding: 0;
+    border: none;
+    background: none;
+    font-size: 12px;
+    color: @accent-primary;
+    cursor: pointer;
+
+    &:disabled {
+      color: @text-color-subtle;
+      cursor: default;
+    }
+  }
+}
