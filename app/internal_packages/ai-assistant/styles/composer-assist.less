@@ -26,49 +26,34 @@
 
 // ─── Preferences > AI Assistant > Composer commands ───────────────────────────
 
-.container-ai-assistant .composer-instructions {
-  .composer-instructions-note {
-    font-size: @font-size-smaller;
-    color: @text-color-subtle;
-    margin: 0 0 12px;
+.container-ai-assistant {
+  // The textarea wraps under the label and the reset button, across the row.
+  .settings-row-main:has(> .composer-instruction-field) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding-bottom: 8px;
   }
 
-  .composer-instruction {
-    margin-bottom: 12px;
+  .composer-instruction-field {
+    flex: 1 0 100%;
+    box-sizing: border-box;
+    resize: vertical;
+    padding: 4px @padding-xs-horizontal;
+    font-family: inherit;
+    font-size: @font-size;
+    line-height: 1.4;
+    background: @input-bg;
+    color: @text-color;
+    border: 1px solid @input-border-color;
+    border-radius: @border-radius-base;
 
-    label {
-      margin-bottom: 4px;
-      font-weight: 600;
-    }
-
-    textarea {
-      display: block;
-      width: 100%;
-      box-sizing: border-box;
-      resize: vertical;
-      padding: 4px @padding-xs-horizontal;
-      font-family: inherit;
-      font-size: @font-size;
-      line-height: 1.4;
-      background: @input-bg;
-      color: @text-color;
-      border: 1px solid @input-border-color;
-      border-radius: @border-radius-base;
-
-      &::placeholder {
-        color: @text-color-subtle;
-      }
+    &::placeholder {
+      color: @text-color-subtle;
     }
   }
 
   .composer-instruction-reset {
-    margin-top: 2px;
-    padding: 0;
-    border: none;
-    background: none;
-    font-size: @font-size-smaller;
     color: @accent-primary;
-    cursor: pointer;
 
     &:disabled {
       color: @text-color-subtle;

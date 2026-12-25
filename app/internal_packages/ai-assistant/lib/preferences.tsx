@@ -1,5 +1,12 @@
 import React from 'react';
 import { localized, KeyManager } from 'mailspring-exports';
+import {
+  SettingsGroup,
+  SettingsPageHeading,
+  SettingsRow,
+  Switch,
+  TextSelect,
+} from 'mailspring-component-kit';
 import { AIConfig, RAG_DEFAULTS, KEY_API, KEY_WEBSEARCH_API } from './config';
 import { computeAutoTune, autoTuneDescription, AutoTuneResult, CorpusStats } from './auto-tune';
 import { AIService } from './ai-service';
@@ -122,6 +129,23 @@ const CHAT_PROVIDERS = [
     url: 'http://localhost:11434/v1',
   },
 ] as const;
+
+interface CliPanel {
+  note: string;
+  pathLabel: string;
+  pathKey: string;
+  pathValue: string;
+  pathPlaceholder: string;
+  modelKey: string;
+  modelValue: string;
+  defaultLabel: string;
+  modelPlaceholder: string;
+  refreshTitle: string;
+  /** Always shown under the Model row. */
+  installHint?: string;
+  /** Shown under the Model row while the list is empty. */
+  unavailableHint?: string;
+}
 
 function detectChatProvider(url: string): string {
   if (url.includes('api.openai.com')) return 'openai';
@@ -410,1086 +434,974 @@ export default class AIPreferences extends React.Component<
     });
   };
 
-  render() {
+  // The CLI transports share one layout. Each is keyed by provider in render() so the
+  // uncontrolled path and model inputs remount instead of carrying the previous provider's text.
+  _cliPanel(): CliPanel | null {
     const K = AIConfig.keys;
-    const { availableModels, loadingModels, embedSelectValue } = this.state;
+    switch (AIConfig.getProvider()) {
+      case 'claude-cli':
+        return {
+          note: localized(
+            'Uses your local Claude Code CLI login (subscription, no API key). ' +
+              'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode. ' +
+              'Use it for chat and composer assist only.'
+          ),
+          pathLabel: localized('Claude CLI path'),
+          pathKey: K.claudeCliPath,
+          pathValue: AIConfig.getClaudeCliPath(),
+          pathPlaceholder: 'claude',
+          modelKey: K.claudeCliModel,
+          modelValue: AIConfig.getClaudeCliModel(),
+          defaultLabel: localized('CLI default (last used)'),
+          modelPlaceholder: localized('Blank for CLI default, or e.g. sonnet, opus'),
+          refreshTitle: localized('Reload models available to your subscription'),
+          unavailableHint: localized(
+            'Model list unavailable. Run "claude" in a terminal and sign in, then reload.'
+          ),
+        };
+      case 'omp-cli':
+        return {
+          note: localized(
+            'Uses your local omp CLI and the model sign-ins it already holds (no API key). ' +
+              'omp runs with all tools, memory and extensions turned off. ' +
+              'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode. ' +
+              'Use it for chat and composer assist only.'
+          ),
+          pathLabel: localized('omp CLI path'),
+          pathKey: K.ompCliPath,
+          pathValue: AIConfig.getOmpCliPath(),
+          pathPlaceholder: 'omp',
+          modelKey: K.ompCliModel,
+          modelValue: AIConfig.getOmpCliModel(),
+          defaultLabel: localized('omp default'),
+          modelPlaceholder: localized('Blank for omp default, or e.g. anthropic/claude-sonnet-5-5'),
+          refreshTitle: localized('Reload models available in omp'),
+          unavailableHint: localized(
+            'Model list unavailable. Run "omp" in a terminal and sign in, then reload.'
+          ),
+        };
+      case 'cursor-cli':
+        return {
+          note: localized(
+            'Uses your local Cursor Agent CLI login (subscription, no API key). ' +
+              'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode. ' +
+              'Use it for chat and composer assist only.'
+          ),
+          pathLabel: localized('Cursor CLI path'),
+          pathKey: K.cursorCliPath,
+          pathValue: AIConfig.getCursorCliPath(),
+          pathPlaceholder: 'agent',
+          modelKey: K.cursorCliModel,
+          modelValue: AIConfig.getCursorCliModel(),
+          defaultLabel: localized('CLI default (last used)'),
+          modelPlaceholder: localized('Blank for CLI default, or e.g. gpt-5'),
+          refreshTitle: localized('Reload models available to your subscription'),
+          unavailableHint: localized(
+            'Model list unavailable. Run "agent login" in a terminal, then reload.'
+          ),
+        };
+      case 'antigravity-cli':
+        return {
+          note: localized(
+            'Uses your local Google Antigravity CLI (agy). Sign in once with "agy", then chat ' +
+              'and composer assist work without an API key. Agent skills are not available in this mode. ' +
+              'Getting started: https://antigravity.google/docs/getting-started'
+          ),
+          pathLabel: localized('Antigravity CLI path'),
+          pathKey: K.antigravityCliPath,
+          pathValue: AIConfig.getAntigravityCliPath(),
+          pathPlaceholder: 'agy',
+          modelKey: K.antigravityCliModel,
+          modelValue: AIConfig.getAntigravityCliModel(),
+          defaultLabel: localized('CLI default'),
+          modelPlaceholder: localized('Blank for CLI default, or e.g. gemini-3.6-flash-medium'),
+          refreshTitle: localized('Reload models from agy models'),
+          installHint: localized(
+            'Install Antigravity CLI from https://antigravity.google/docs/getting-started then run "agy" to sign in.'
+          ),
+        };
+      case 'gemini-cli':
+        return {
+          note: localized(
+            'Uses your local Gemini CLI (npm i -g @google/gemini-cli) with GEMINI_API_KEY, Vertex, or ' +
+              'Code Assist Standard/Enterprise. Free Google login was replaced by Antigravity CLI, so prefer ' +
+              'that transport for subscription/login. Agent skills are not available in this mode.'
+          ),
+          pathLabel: localized('Gemini CLI path'),
+          pathKey: K.geminiCliPath,
+          pathValue: AIConfig.getGeminiCliPath(),
+          pathPlaceholder: 'gemini',
+          modelKey: K.geminiCliModel,
+          modelValue: AIConfig.getGeminiCliModel(),
+          defaultLabel: localized('CLI default'),
+          modelPlaceholder: localized('Blank for CLI default, or e.g. gemini-2.5-flash'),
+          refreshTitle: localized('Reload curated Gemini model list'),
+          installHint: localized(
+            'Install with npm i -g @google/gemini-cli. For free Google login use Antigravity CLI instead; API key / Vertex / Standard+Enterprise still work here.'
+          ),
+        };
+      default:
+        return null;
+    }
+  }
+
+  _refreshButton(title: string) {
+    const { loadingModels } = this.state;
+    return (
+      <button
+        className="btn ai-prefs-refresh"
+        onClick={this._fetchModels}
+        disabled={loadingModels}
+        title={title}
+      >
+        {loadingModels ? localized('Refreshing') : localized('Refresh')}
+      </button>
+    );
+  }
+
+  _renderCliRows(panel: CliPanel) {
+    const { availableModels, loadingModels } = this.state;
+    const emptyList = availableModels.length === 0 && !loadingModels;
+    const modelHint = panel.installHint ?? (emptyList ? panel.unavailableHint : undefined);
+    return (
+      <>
+        <SettingsRow label={panel.pathLabel}>
+          <input
+            className="text-field"
+            aria-label={panel.pathLabel}
+            defaultValue={panel.pathValue}
+            onBlur={(e) => this._set(panel.pathKey, e.target.value)}
+            placeholder={panel.pathPlaceholder}
+          />
+        </SettingsRow>
+        <SettingsRow label={localized('Model')} hint={modelHint}>
+          {availableModels.length > 0 ? (
+            <TextSelect
+              aria-label={localized('Model')}
+              value={availableModels.includes(panel.modelValue) ? panel.modelValue : ''}
+              onChange={(e) => this._set(panel.modelKey, e.target.value)}
+            >
+              <option value="">{panel.defaultLabel}</option>
+              {availableModels.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </TextSelect>
+          ) : (
+            <input
+              className="text-field"
+              aria-label={localized('Model')}
+              defaultValue={panel.modelValue}
+              onBlur={(e) => this._set(panel.modelKey, e.target.value)}
+              placeholder={panel.modelPlaceholder}
+            />
+          )}
+          {this._refreshButton(panel.refreshTitle)}
+        </SettingsRow>
+      </>
+    );
+  }
+
+  _renderApiRows() {
+    const K = AIConfig.keys;
+    const { availableModels, loadingModels } = this.state;
     const currentModel = AIConfig.getModel();
     const modelInList = availableModels.includes(currentModel);
+    return (
+      <>
+        <SettingsRow label={localized('Provider')}>
+          <TextSelect
+            aria-label={localized('Provider')}
+            value={this.state.selectedProvider}
+            onChange={(e) => {
+              const p = CHAT_PROVIDERS.find((x) => x.id === e.target.value);
+              const url = p?.url || this.state.endpointValue;
+              this.setState({ selectedProvider: e.target.value, endpointValue: url });
+              this._set(K.endpoint, url);
+              this._fetchModels();
+            }}
+          >
+            {CHAT_PROVIDERS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label} ({p.sublabel})
+              </option>
+            ))}
+          </TextSelect>
+        </SettingsRow>
+        <SettingsRow label={localized('Endpoint URL')}>
+          <input
+            className="text-field"
+            aria-label={localized('Endpoint URL')}
+            value={this.state.endpointValue}
+            onChange={(e) =>
+              this.setState({
+                endpointValue: e.target.value,
+                selectedProvider: detectChatProvider(e.target.value),
+              })
+            }
+            onBlur={(e) => {
+              this._set(K.endpoint, e.target.value);
+              this._fetchModels();
+            }}
+          />
+        </SettingsRow>
+        <SettingsRow
+          label={localized('Model')}
+          hint={
+            availableModels.length === 0 && !loadingModels
+              ? localized('Connect to endpoint to load available models')
+              : undefined
+          }
+        >
+          {availableModels.length > 0 ? (
+            <TextSelect
+              aria-label={localized('Model')}
+              value={modelInList ? currentModel : '__manual__'}
+              onChange={(e) => {
+                if (e.target.value !== '__manual__') this._set(K.model, e.target.value);
+              }}
+            >
+              {availableModels.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+              {!modelInList && (
+                <option value="__manual__">{localized('%@ (manual)', currentModel)}</option>
+              )}
+            </TextSelect>
+          ) : (
+            <input
+              className="text-field"
+              aria-label={localized('Model')}
+              defaultValue={currentModel}
+              onBlur={(e) => this._set(K.model, e.target.value)}
+              placeholder="e.g. gpt-4o-mini"
+            />
+          )}
+          {this._refreshButton(localized('Reload models from endpoint'))}
+        </SettingsRow>
+        <SettingsRow label={localized('API key')}>
+          <input
+            type="password"
+            aria-label={localized('API key')}
+            value={this.state.apiKey}
+            onChange={(e) => this.setState({ apiKey: e.target.value })}
+            onBlur={(e) => this._saveKey(KEY_API, e.target.value)}
+          />
+        </SettingsRow>
+      </>
+    );
+  }
 
+  _renderChatModelGroup() {
+    const K = AIConfig.keys;
+    const panel = this._cliPanel();
+    const { testing, testResult, testOk } = this.state;
+    const resultSpan = (
+      <span className={`ai-prefs-test-result ${testOk ? 'ok' : 'error'}`}>{testResult}</span>
+    );
+    return (
+      <SettingsGroup heading={localized('Chat model')}>
+        <SettingsRow label={localized('Transport')} hint={panel?.note}>
+          <TextSelect
+            aria-label={localized('Transport')}
+            value={AIConfig.getProvider()}
+            onChange={(e) => {
+              this._set(K.provider, e.target.value);
+              this._fetchModels();
+            }}
+          >
+            <option value="api">{localized('OpenAI-compatible API')}</option>
+            <option value="claude-cli">{localized('Claude CLI (subscription, local)')}</option>
+            <option value="omp-cli">{localized('omp CLI (local)')}</option>
+            <option value="cursor-cli">{localized('Cursor CLI (subscription, local)')}</option>
+            <option value="antigravity-cli">{localized('Antigravity CLI (local)')}</option>
+            <option value="gemini-cli">{localized('Gemini CLI (local)')}</option>
+          </TextSelect>
+        </SettingsRow>
+        {panel ? (
+          <React.Fragment key={AIConfig.getProvider()}>{this._renderCliRows(panel)}</React.Fragment>
+        ) : (
+          this._renderApiRows()
+        )}
+        <SettingsRow
+          label={localized('Connection')}
+          hint={
+            testResult
+              ? testOk
+                ? resultSpan
+                : { type: 'warning', message: resultSpan }
+              : undefined
+          }
+        >
+          <button className="btn" onClick={this._test} disabled={testing}>
+            {testing ? localized('Testing…') : localized('Test connection')}
+          </button>
+        </SettingsRow>
+      </SettingsGroup>
+    );
+  }
+
+  _backendStatusHint() {
+    const { backendStatus, backendError } = this.state;
+    if (!AIConfig.isKnowledgeBaseEnabled() || backendStatus === 'idle') return undefined;
+    if (backendStatus === 'checking') return localized('Checking backend…');
+    if (backendStatus === 'ready') {
+      return <span className="ai-prefs-ok">{localized('Backend ready')}</span>;
+    }
+    return {
+      type: 'warning' as const,
+      message: (
+        <span className="ai-prefs-error">
+          {localized('Backend unavailable: ')}
+          {backendError}
+        </span>
+      ),
+    };
+  }
+
+  _renderKnowledgeBaseGroup() {
+    const K = AIConfig.keys;
+    const { embedSelectValue, indexProgress, reindexing } = this.state;
     const currentEmbedId = AIConfig.getEmbeddingInAppModel();
     const presetEmbed = IN_APP_MODELS.find((m) => m.id === currentEmbedId);
     const isCustomEmbed =
       embedSelectValue === '__custom__' ||
       (!presetEmbed && !IN_APP_MODELS.find((m) => m.id === embedSelectValue));
+    const selectedPreset = IN_APP_MODELS.find((m) => m.id === embedSelectValue);
+    const embedInfo =
+      !isCustomEmbed && selectedPreset
+        ? localized(
+            '%@ dimensions · %@ download · %@ · cached locally after first use',
+            String(selectedPreset.dims),
+            selectedPreset.size,
+            selectedPreset.desc
+          )
+        : undefined;
 
     return (
-      <div className="container-ai-assistant ai-prefs-root">
-        <section>
-          <h2>{localized('AI Assistant')}</h2>
-          <label>
-            <input
-              type="checkbox"
-              checked={AIConfig.isEnabled()}
-              onChange={(e) => this._set(K.enabled, e.target.checked)}
-            />{' '}
-            {localized('Enable AI assistant')}
-          </label>
-        </section>
-
-        <section>
-          <h3>{localized('Chat model')}</h3>
-          <label>
-            {localized('Transport')}
-            <select
-              value={AIConfig.getProvider()}
-              onChange={(e) => {
-                this._set(K.provider, e.target.value);
-                this._fetchModels();
-              }}
-            >
-              <option value="api">{localized('OpenAI-compatible API')}</option>
-              <option value="claude-cli">{localized('Claude CLI (subscription, local)')}</option>
-              <option value="omp-cli">{localized('omp CLI (local)')}</option>
-              <option value="cursor-cli">{localized('Cursor CLI (subscription, local)')}</option>
-              <option value="antigravity-cli">{localized('Antigravity CLI (local)')}</option>
-              <option value="gemini-cli">{localized('Gemini CLI (local)')}</option>
-            </select>
-          </label>
-
-          {AIConfig.getProvider() === 'claude-cli' ? (
-            <>
-              <div className="ai-prefs-note">
-                {localized(
-                  'Uses your local Claude Code CLI login (subscription, no API key). ' +
-                    'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode. ' +
-                    'Use it for chat and composer assist only.'
-                )}
-              </div>
-              <label>
-                {localized('Claude CLI path')}
+      <SettingsGroup heading={localized('Knowledge base (local)')}>
+        <SettingsRow label={localized('Enable knowledge base (index all mail locally)')}>
+          <Switch
+            checked={AIConfig.isKnowledgeBaseEnabled()}
+            onChange={() => this._set(K.kbEnabled, !AIConfig.isKnowledgeBaseEnabled())}
+            label={localized('Enable knowledge base (index all mail locally)')}
+          />
+        </SettingsRow>
+        <SettingsRow label={localized('Embeddings backend')} hint={this._backendStatusHint()}>
+          <TextSelect
+            aria-label={localized('Embeddings backend')}
+            value={AIConfig.getEmbeddingBackend()}
+            onChange={(e) => this._set(K.embedBackend, e.target.value)}
+          >
+            <option value="in-app">{localized('In-app (bundled, zero setup)')}</option>
+            <option value="server">{localized('Local server (Ollama / LM Studio)')}</option>
+          </TextSelect>
+        </SettingsRow>
+        {AIConfig.getEmbeddingBackend() === 'in-app' && (
+          <>
+            <SettingsRow label={localized('Embedding model')} hint={embedInfo}>
+              <TextSelect
+                aria-label={localized('Embedding model')}
+                value={embedSelectValue}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  this.setState({ embedSelectValue: v });
+                  if (v !== '__custom__') this._set(K.embedInAppModel, v);
+                }}
+              >
+                {IN_APP_MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+                <option value="__custom__">{localized('Custom (Hugging Face)…')}</option>
+              </TextSelect>
+            </SettingsRow>
+            {isCustomEmbed && (
+              <SettingsRow label={localized('Hugging Face model ID')}>
                 <input
-                  type="text"
-                  defaultValue={AIConfig.getClaudeCliPath()}
-                  onBlur={(e) => this._set(K.claudeCliPath, e.target.value)}
-                  placeholder="claude"
-                />
-              </label>
-              <label>
-                {localized('Model')}
-                <div className="ai-prefs-model-row">
-                  {availableModels.length > 0 ? (
-                    <select
-                      value={
-                        availableModels.includes(AIConfig.getClaudeCliModel())
-                          ? AIConfig.getClaudeCliModel()
-                          : ''
-                      }
-                      onChange={(e) => this._set(K.claudeCliModel, e.target.value)}
-                    >
-                      <option value="">{localized('CLI default (last used)')}</option>
-                      {availableModels.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      type="text"
-                      defaultValue={AIConfig.getClaudeCliModel()}
-                      onBlur={(e) => this._set(K.claudeCliModel, e.target.value)}
-                      placeholder={localized('Blank for CLI default, or e.g. sonnet, opus')}
-                    />
-                  )}
-                  <button
-                    className="btn"
-                    onClick={this._fetchModels}
-                    disabled={loadingModels}
-                    title={localized('Reload models available to your subscription')}
-                  >
-                    {loadingModels ? localized('Refreshing') : localized('Refresh')}
-                  </button>
-                </div>
-                {availableModels.length === 0 && !loadingModels && (
-                  <div className="ai-prefs-field-hint">
-                    {localized(
-                      'Model list unavailable. Run "claude" in a terminal and sign in, then reload.'
-                    )}
-                  </div>
-                )}
-              </label>
-            </>
-          ) : AIConfig.getProvider() === 'omp-cli' ? (
-            // Keyed so switching from another provider remounts the path input instead of
-            // showing that provider's value in it (the input is uncontrolled).
-            <React.Fragment key="omp-cli">
-              <div className="ai-prefs-note">
-                {localized(
-                  'Uses your local omp CLI and the model sign-ins it already holds (no API key). ' +
-                    'omp runs with all tools, memory and extensions turned off. ' +
-                    'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode. ' +
-                    'Use it for chat and composer assist only.'
-                )}
-              </div>
-              <label>
-                {localized('omp CLI path')}
-                <input
-                  type="text"
-                  defaultValue={AIConfig.getOmpCliPath()}
-                  onBlur={(e) => this._set(K.ompCliPath, e.target.value)}
-                  placeholder="omp"
-                />
-              </label>
-              <label>
-                {localized('Model')}
-                <div className="ai-prefs-model-row">
-                  {availableModels.length > 0 ? (
-                    <select
-                      value={
-                        availableModels.includes(AIConfig.getOmpCliModel())
-                          ? AIConfig.getOmpCliModel()
-                          : ''
-                      }
-                      onChange={(e) => this._set(K.ompCliModel, e.target.value)}
-                    >
-                      <option value="">{localized('omp default')}</option>
-                      {availableModels.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      type="text"
-                      defaultValue={AIConfig.getOmpCliModel()}
-                      onBlur={(e) => this._set(K.ompCliModel, e.target.value)}
-                      placeholder={localized(
-                        'Blank for omp default, or e.g. anthropic/claude-sonnet-5-5'
-                      )}
-                    />
-                  )}
-                  <button
-                    className="btn"
-                    onClick={this._fetchModels}
-                    disabled={loadingModels}
-                    title={localized('Reload models available in omp')}
-                  >
-                    {loadingModels ? localized('Refreshing') : localized('Refresh')}
-                  </button>
-                </div>
-                {availableModels.length === 0 && !loadingModels && (
-                  <div className="ai-prefs-field-hint">
-                    {localized(
-                      'Model list unavailable. Run "omp" in a terminal and sign in, then reload.'
-                    )}
-                  </div>
-                )}
-              </label>
-            </React.Fragment>
-          ) : AIConfig.getProvider() === 'cursor-cli' ? (
-            <>
-              <div className="ai-prefs-note">
-                {localized(
-                  'Uses your local Cursor Agent CLI login (subscription, no API key). ' +
-                    'Agent skills (Send Email, Search Mailbox, etc.) are not available in this mode. ' +
-                    'Use it for chat and composer assist only.'
-                )}
-              </div>
-              <label>
-                {localized('Cursor CLI path')}
-                <input
-                  type="text"
-                  defaultValue={AIConfig.getCursorCliPath()}
-                  onBlur={(e) => this._set(K.cursorCliPath, e.target.value)}
-                  placeholder="agent"
-                />
-              </label>
-              <label>
-                {localized('Model')}
-                <div className="ai-prefs-model-row">
-                  {availableModels.length > 0 ? (
-                    <select
-                      value={
-                        availableModels.includes(AIConfig.getCursorCliModel())
-                          ? AIConfig.getCursorCliModel()
-                          : ''
-                      }
-                      onChange={(e) => this._set(K.cursorCliModel, e.target.value)}
-                    >
-                      <option value="">{localized('CLI default (last used)')}</option>
-                      {availableModels.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      type="text"
-                      defaultValue={AIConfig.getCursorCliModel()}
-                      onBlur={(e) => this._set(K.cursorCliModel, e.target.value)}
-                      placeholder={localized('Blank for CLI default, or e.g. gpt-5')}
-                    />
-                  )}
-                  <button
-                    className="btn"
-                    onClick={this._fetchModels}
-                    disabled={loadingModels}
-                    title={localized('Reload models available to your subscription')}
-                  >
-                    {loadingModels ? localized('Refreshing') : localized('Refresh')}
-                  </button>
-                </div>
-                {availableModels.length === 0 && !loadingModels && (
-                  <div className="ai-prefs-field-hint">
-                    {localized(
-                      'Model list unavailable. Run "agent login" in a terminal, then reload.'
-                    )}
-                  </div>
-                )}
-              </label>
-            </>
-          ) : AIConfig.getProvider() === 'antigravity-cli' ? (
-            <>
-              <div className="ai-prefs-note">
-                {localized(
-                  'Uses your local Google Antigravity CLI (agy). Sign in once with "agy", then chat ' +
-                    'and composer assist work without an API key. Agent skills are not available in this mode. ' +
-                    'Getting started: https://antigravity.google/docs/getting-started'
-                )}
-              </div>
-              <label>
-                {localized('Antigravity CLI path')}
-                <input
-                  type="text"
-                  defaultValue={AIConfig.getAntigravityCliPath()}
-                  onBlur={(e) => this._set(K.antigravityCliPath, e.target.value)}
-                  placeholder="agy"
-                />
-              </label>
-              <label>
-                {localized('Model')}
-                <div className="ai-prefs-model-row">
-                  {availableModels.length > 0 ? (
-                    <select
-                      value={
-                        availableModels.includes(AIConfig.getAntigravityCliModel())
-                          ? AIConfig.getAntigravityCliModel()
-                          : ''
-                      }
-                      onChange={(e) => this._set(K.antigravityCliModel, e.target.value)}
-                    >
-                      <option value="">{localized('CLI default')}</option>
-                      {availableModels.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      type="text"
-                      defaultValue={AIConfig.getAntigravityCliModel()}
-                      onBlur={(e) => this._set(K.antigravityCliModel, e.target.value)}
-                      placeholder={localized(
-                        'Blank for CLI default, or e.g. gemini-3.6-flash-medium'
-                      )}
-                    />
-                  )}
-                  <button
-                    className="btn"
-                    onClick={this._fetchModels}
-                    disabled={loadingModels}
-                    title={localized('Reload models from agy models')}
-                  >
-                    {loadingModels ? localized('Refreshing') : localized('Refresh')}
-                  </button>
-                </div>
-                <div className="ai-prefs-field-hint">
-                  {localized(
-                    'Install Antigravity CLI from https://antigravity.google/docs/getting-started then run "agy" to sign in.'
-                  )}
-                </div>
-              </label>
-            </>
-          ) : AIConfig.getProvider() === 'gemini-cli' ? (
-            <>
-              <div className="ai-prefs-note">
-                {localized(
-                  'Uses your local Gemini CLI (npm i -g @google/gemini-cli) with GEMINI_API_KEY, Vertex, or ' +
-                    'Code Assist Standard/Enterprise. Free Google login was replaced by Antigravity CLI, so prefer ' +
-                    'that transport for subscription/login. Agent skills are not available in this mode.'
-                )}
-              </div>
-              <label>
-                {localized('Gemini CLI path')}
-                <input
-                  type="text"
-                  defaultValue={AIConfig.getGeminiCliPath()}
-                  onBlur={(e) => this._set(K.geminiCliPath, e.target.value)}
-                  placeholder="gemini"
-                />
-              </label>
-              <label>
-                {localized('Model')}
-                <div className="ai-prefs-model-row">
-                  {availableModels.length > 0 ? (
-                    <select
-                      value={
-                        availableModels.includes(AIConfig.getGeminiCliModel())
-                          ? AIConfig.getGeminiCliModel()
-                          : ''
-                      }
-                      onChange={(e) => this._set(K.geminiCliModel, e.target.value)}
-                    >
-                      <option value="">{localized('CLI default')}</option>
-                      {availableModels.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      type="text"
-                      defaultValue={AIConfig.getGeminiCliModel()}
-                      onBlur={(e) => this._set(K.geminiCliModel, e.target.value)}
-                      placeholder={localized('Blank for CLI default, or e.g. gemini-2.5-flash')}
-                    />
-                  )}
-                  <button
-                    className="btn"
-                    onClick={this._fetchModels}
-                    disabled={loadingModels}
-                    title={localized('Reload curated Gemini model list')}
-                  >
-                    {loadingModels ? localized('Refreshing') : localized('Refresh')}
-                  </button>
-                </div>
-                <div className="ai-prefs-field-hint">
-                  {localized(
-                    'Install with npm i -g @google/gemini-cli. For free Google login use Antigravity CLI instead; API key / Vertex / Standard+Enterprise still work here.'
-                  )}
-                </div>
-              </label>
-            </>
-          ) : (
-            <>
-              <label>
-                {localized('Provider')}
-                <select
-                  value={this.state.selectedProvider}
-                  onChange={(e) => {
-                    const p = CHAT_PROVIDERS.find((x) => x.id === e.target.value);
-                    const url = p?.url || this.state.endpointValue;
-                    this.setState({ selectedProvider: e.target.value, endpointValue: url });
-                    this._set(K.endpoint, url);
-                    this._fetchModels();
-                  }}
-                >
-                  {CHAT_PROVIDERS.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label} ({p.sublabel})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                {localized('Endpoint URL')}
-                <input
-                  type="text"
-                  value={this.state.endpointValue}
-                  onChange={(e) =>
-                    this.setState({
-                      endpointValue: e.target.value,
-                      selectedProvider: detectChatProvider(e.target.value),
-                    })
+                  className="text-field"
+                  aria-label={localized('Hugging Face model ID')}
+                  defaultValue={
+                    embedSelectValue === '__custom__' ? currentEmbedId : embedSelectValue
                   }
-                  onBlur={(e) => {
-                    this._set(K.endpoint, e.target.value);
-                    this._fetchModels();
-                  }}
+                  placeholder="org/model-name"
+                  onBlur={(e) => this._set(K.embedInAppModel, e.target.value)}
                 />
-              </label>
-              <label>
-                {localized('Model')}
-                <div className="ai-prefs-model-row">
-                  {availableModels.length > 0 ? (
-                    <select
-                      value={modelInList ? currentModel : '__manual__'}
-                      onChange={(e) => {
-                        if (e.target.value !== '__manual__') this._set(K.model, e.target.value);
-                      }}
-                    >
-                      {availableModels.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                      {!modelInList && <option value="__manual__">{currentModel} (manual)</option>}
-                    </select>
-                  ) : (
-                    <input
-                      type="text"
-                      defaultValue={currentModel}
-                      onBlur={(e) => this._set(K.model, e.target.value)}
-                      placeholder="e.g. gpt-4o-mini"
-                    />
-                  )}
-                  <button
-                    className="btn"
-                    onClick={this._fetchModels}
-                    disabled={loadingModels}
-                    title={localized('Reload models from endpoint')}
-                  >
-                    {loadingModels ? localized('Refreshing') : localized('Refresh')}
-                  </button>
-                </div>
-                {availableModels.length === 0 && !loadingModels && (
-                  <div className="ai-prefs-field-hint">
-                    {localized('Connect to endpoint to load available models')}
-                  </div>
-                )}
-              </label>
-              <label>
-                {localized('API key')}
-                <input
-                  type="password"
-                  value={this.state.apiKey}
-                  onChange={(e) => this.setState({ apiKey: e.target.value })}
-                  onBlur={(e) => this._saveKey(KEY_API, e.target.value)}
-                />
-              </label>
-            </>
-          )}
-
-          <div className="ai-prefs-test-row">
-            <button className="btn" onClick={this._test} disabled={this.state.testing}>
-              {this.state.testing ? localized('Testing…') : localized('Test connection')}
-            </button>
-            {this.state.testResult && (
-              <span className={`ai-prefs-test-result ${this.state.testOk ? 'ok' : 'error'}`}>
-                {this.state.testResult}
-              </span>
+              </SettingsRow>
             )}
-          </div>
-        </section>
-
-        <section>
-          <h3>{localized('Knowledge base (local)')}</h3>
-          <label>
-            <input
-              type="checkbox"
-              checked={AIConfig.isKnowledgeBaseEnabled()}
-              onChange={(e) => this._set(K.kbEnabled, e.target.checked)}
-            />{' '}
-            {localized('Enable knowledge base (index all mail locally)')}
-          </label>
-          <label>
-            {localized('Embeddings backend')}
-            <select
-              value={AIConfig.getEmbeddingBackend()}
-              onChange={(e) => this._set(K.embedBackend, e.target.value)}
-            >
-              <option value="in-app">{localized('In-app (bundled, zero setup)')}</option>
-              <option value="server">{localized('Local server (Ollama / LM Studio)')}</option>
-            </select>
-          </label>
-          {AIConfig.isKnowledgeBaseEnabled() && this.state.backendStatus !== 'idle' && (
-            <div className="ai-prefs-backend-status">
-              {this.state.backendStatus === 'checking' && (
-                <span className="ai-prefs-subtle">{localized('Checking backend…')}</span>
-              )}
-              {this.state.backendStatus === 'ready' && (
-                <span className="ai-prefs-ok">{localized('Backend ready')}</span>
-              )}
-              {this.state.backendStatus === 'error' && (
-                <span className="ai-prefs-error">
-                  {localized('Backend unavailable: ')}
-                  {this.state.backendError}
-                </span>
-              )}
-            </div>
-          )}
-          {AIConfig.getEmbeddingBackend() === 'in-app' && (
-            <>
-              <label>
-                {localized('Embedding model')}
-                <select
-                  value={embedSelectValue}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    this.setState({ embedSelectValue: v });
-                    if (v !== '__custom__') this._set(K.embedInAppModel, v);
-                  }}
-                >
-                  {IN_APP_MODELS.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                  <option value="__custom__">{localized('Custom (Hugging Face)…')}</option>
-                </select>
-              </label>
-              {isCustomEmbed && (
-                <label>
-                  {localized('Hugging Face model ID')}
-                  <input
-                    type="text"
-                    defaultValue={
-                      embedSelectValue === '__custom__' ? currentEmbedId : embedSelectValue
-                    }
-                    placeholder="org/model-name"
-                    onBlur={(e) => this._set(K.embedInAppModel, e.target.value)}
-                  />
-                </label>
-              )}
-              {!isCustomEmbed && (
-                <div className="ai-prefs-embed-info">
-                  {(() => {
-                    const preset = IN_APP_MODELS.find((m) => m.id === embedSelectValue);
-                    return preset ? (
-                      <>
-                        {preset.dims} dimensions · {preset.size} download · {preset.desc}
-                        {' · '}
-                        {localized('cached locally after first use')}
-                      </>
-                    ) : null;
-                  })()}
-                </div>
-              )}
-            </>
-          )}
-          {AIConfig.getEmbeddingBackend() === 'server' && (
-            <>
-              <label>
-                {localized('Local server URL')}
-                <input
-                  type="text"
-                  defaultValue={AIConfig.getEmbeddingServerUrl()}
-                  onBlur={(e) => this._set(K.embedServerUrl, e.target.value)}
-                />
-              </label>
-              <label>
-                {localized('Embedding model')}
-                <input
-                  type="text"
-                  defaultValue={AIConfig.getEmbeddingModel()}
-                  onBlur={(e) => this._set(K.embedModel, e.target.value)}
-                />
-              </label>
-            </>
-          )}
-          {AIConfig.isKnowledgeBaseEnabled() && (
-            <div id="ai-index-progress" className="ai-prefs-block">
-              <div className="ai-prefs-progress-label">
-                {localized(
-                  'Indexed %@ / %@',
-                  String(this.state.indexProgress.done),
-                  String(this.state.indexProgress.total)
-                )}
-                {this.state.indexProgress.running ? localized(' (running…)') : ''}
-              </div>
-              {this.state.indexProgress.total > 0 && (
+          </>
+        )}
+        {AIConfig.getEmbeddingBackend() === 'server' && (
+          <>
+            <SettingsRow label={localized('Local server URL')}>
+              <input
+                className="text-field"
+                aria-label={localized('Local server URL')}
+                defaultValue={AIConfig.getEmbeddingServerUrl()}
+                onBlur={(e) => this._set(K.embedServerUrl, e.target.value)}
+              />
+            </SettingsRow>
+            <SettingsRow label={localized('Embedding model')}>
+              <input
+                className="text-field"
+                aria-label={localized('Embedding model')}
+                defaultValue={AIConfig.getEmbeddingModel()}
+                onBlur={(e) => this._set(K.embedModel, e.target.value)}
+              />
+            </SettingsRow>
+          </>
+        )}
+        {AIConfig.isKnowledgeBaseEnabled() && (
+          <SettingsRow
+            label={
+              localized(
+                'Indexed %@ / %@',
+                String(indexProgress.done),
+                String(indexProgress.total)
+              ) + (indexProgress.running ? localized(' (running…)') : '')
+            }
+            hint={
+              indexProgress.total > 0 ? (
                 <progress
-                  value={this.state.indexProgress.done}
-                  max={this.state.indexProgress.total}
+                  value={indexProgress.done}
+                  max={indexProgress.total}
                   className="ai-prefs-progress"
                 />
-              )}
-              <div className="ai-prefs-actions">
-                <button className="btn" onClick={this._reindex} disabled={this.state.reindexing}>
-                  {localized('Re-index')}
-                </button>{' '}
-                <button className="btn" onClick={this._clearIndex}>
-                  {localized('Clear index')}
-                </button>
-              </div>
-            </div>
-          )}
-        </section>
-
-        <section>
-          <h3>{localized('RAG and agent parameters')}</h3>
-          <details
-            open={this.state.advancedOpen}
-            onToggle={(e) => this.setState({ advancedOpen: (e.target as HTMLDetailsElement).open })}
+              ) : undefined
+            }
           >
-            <summary className="ai-adv-summary" aria-expanded={this.state.advancedOpen}>
-              {this.state.advancedOpen
-                ? localized('Hide advanced settings')
-                : localized('Show advanced settings')}
-            </summary>
-            {(() => {
-              const { adv, ragMode, preferSpeed, autoTuning, autoTuneStats, autoTuneValues } =
-                this.state;
+            <span className="settings-row-controls">
+              <button className="btn" onClick={this._reindex} disabled={reindexing}>
+                {localized('Re-index')}
+              </button>
+              <button className="btn" onClick={this._clearIndex}>
+                {localized('Clear index')}
+              </button>
+            </span>
+          </SettingsRow>
+        )}
+      </SettingsGroup>
+    );
+  }
 
-              // Shared helpers
-              const overlapPct =
-                adv.chunkSize > 0 ? Math.round((adv.chunkOverlap / adv.chunkSize) * 100) : 0;
-              const kbChars = adv.retrieveK * adv.chunkSize;
-              const histChars = Math.round(adv.contextBudget * adv.historyFraction);
-              const ctxChars = adv.contextBudget - histChars;
-              const hint = (msg: string, warn = false) => (
-                <div className={`ai-prefs-field-hint${warn ? ' warn' : ''}`}>{msg}</div>
-              );
-              const roVal = (v: number | string) => <div className="ai-param-readonly">{v}</div>;
+  _renderReadOnlyParams(values: AutoTuneResult) {
+    const pct = (n: number) => Math.round(n * 100);
+    const overlapPct =
+      values.chunkSize > 0 ? Math.round((values.chunkOverlap / values.chunkSize) * 100) : 0;
+    const rows: Array<[string, React.ReactNode, string]> = [
+      [
+        localized('Chunk size (chars)'),
+        values.chunkSize,
+        localized('~%@ words per segment', String(Math.round(values.chunkSize / 5))),
+      ],
+      [
+        localized('Chunk overlap (chars)'),
+        values.chunkOverlap,
+        localized('%@% of chunk size', String(overlapPct)),
+      ],
+      [
+        localized('Top-K sources retrieved'),
+        values.retrieveK,
+        localized(
+          '~%@ chars of KB per turn',
+          (values.retrieveK * values.chunkSize).toLocaleString()
+        ),
+      ],
+      [
+        localized('Relevance threshold'),
+        values.minScore,
+        localized('Minimum similarity for a source to be used (0 disables)'),
+      ],
+      [
+        localized('Context budget (chars)'),
+        values.contextBudget.toLocaleString(),
+        localized('About %@ tokens', Math.round(values.contextBudget / 4).toLocaleString()),
+      ],
+      [
+        localized('History fraction'),
+        values.historyFraction,
+        localized(
+          '%@% history / %@% thread + KB',
+          String(pct(values.historyFraction)),
+          String(pct(1 - values.historyFraction))
+        ),
+      ],
+      [
+        localized('Max agent steps'),
+        values.maxAgentSteps,
+        values.maxAgentSteps <= 5
+          ? localized('Good for quick lookups')
+          : localized('Good for multi-step research'),
+      ],
+      [
+        localized('Web search results'),
+        values.webSearchResults,
+        localized('Snippets passed to the AI per search call'),
+      ],
+    ];
+    return rows.map(([label, value, hint]) => (
+      <SettingsRow key={label} label={label} hint={hint}>
+        <span className="settings-row-value">{value}</span>
+      </SettingsRow>
+    ));
+  }
 
-              // Read-only param grid (default + auto-tune modes)
-              const readOnlyGrid = (values: AutoTuneResult, sourceNote?: string) => (
-                <div className="ai-prefs-grid-wrap">
-                  {sourceNote && <div className="ai-prefs-source-note">{sourceNote}</div>}
-                  <div className="ai-prefs-param-grid">
-                    <label>
-                      {localized('Chunk size (chars)')}
-                      {roVal(values.chunkSize)}
-                      {hint(`~${Math.round(values.chunkSize / 5)} words per segment`)}
-                    </label>
-                    <label>
-                      {localized('Chunk overlap (chars)')}
-                      {roVal(values.chunkOverlap)}
-                      {hint(
-                        `${values.chunkSize > 0 ? Math.round((values.chunkOverlap / values.chunkSize) * 100) : 0}% of chunk size`
-                      )}
-                    </label>
-                    <label>
-                      {localized('Top-K sources retrieved')}
-                      {roVal(values.retrieveK)}
-                      {hint(
-                        `~${(values.retrieveK * values.chunkSize).toLocaleString()} chars of KB per turn`
-                      )}
-                    </label>
-                    <label>
-                      {localized('Relevance threshold')}
-                      {roVal(values.minScore)}
-                      {hint('Minimum similarity for a source to be used (0 disables)')}
-                    </label>
-                    <label>
-                      {localized('Context budget (chars)')}
-                      {roVal(values.contextBudget.toLocaleString())}
-                      {hint(
-                        `About ${Math.round(values.contextBudget / 4).toLocaleString()} tokens`
-                      )}
-                    </label>
-                    <label>
-                      {localized('History fraction')}
-                      {roVal(values.historyFraction)}
-                      {hint(
-                        `${Math.round(values.historyFraction * 100)}% history / ${Math.round((1 - values.historyFraction) * 100)}% thread + KB`
-                      )}
-                    </label>
-                    <label>
-                      {localized('Max agent steps')}
-                      {roVal(values.maxAgentSteps)}
-                      {hint(
-                        values.maxAgentSteps <= 5
-                          ? 'Good for quick lookups'
-                          : 'Good for multi-step research'
-                      )}
-                    </label>
-                    <label>
-                      {localized('Web search results')}
-                      {roVal(values.webSearchResults)}
-                      {hint('Snippets passed to the AI per search call')}
-                    </label>
-                  </div>
-                </div>
-              );
+  _renderEditableParams() {
+    const K = AIConfig.keys;
+    const { adv } = this.state;
+    const setAdv = (field: keyof typeof adv, val: number) =>
+      this.setState({ adv: { ...this.state.adv, [field]: val } });
+    const pct = (n: number) => String(Math.round(n * 100));
+    const overlapPct = String(
+      adv.chunkSize > 0 ? Math.round((adv.chunkOverlap / adv.chunkSize) * 100) : 0
+    );
+    const kbChars = adv.retrieveK * adv.chunkSize;
+    const histChars = Math.round(adv.contextBudget * adv.historyFraction);
+    const ctxChars = adv.contextBudget - histChars;
+    const tokens = Math.round(adv.contextBudget / 4).toLocaleString();
+    const warn = (message: string) => ({ type: 'warning' as const, message });
 
-              // Custom editable grid
-              const _adv = (field: keyof typeof adv, val: number) =>
-                this.setState({ adv: { ...this.state.adv, [field]: val } });
-              const editableGrid = (
-                <div key={this.state.advancedResetKey} className="ai-prefs-grid-wrap">
-                  <div className="ai-prefs-param-grid">
-                    <label>
-                      {localized('Chunk size (chars)')}
-                      <input
-                        type="number"
-                        min={200}
-                        max={4000}
-                        step={50}
-                        defaultValue={adv.chunkSize}
-                        onChange={(e) => _adv('chunkSize', Number(e.target.value))}
-                        onBlur={(e) => this._set(K.chunkSize, Number(e.target.value))}
-                      />
-                      {adv.chunkSize < 400
-                        ? hint('Very small: may split a topic mid-sentence', true)
-                        : adv.chunkSize > 2000
-                          ? hint('Large chunks reduce retrieval precision', true)
-                          : hint(
-                              `~${Math.round(adv.chunkSize / 5)} words per segment. Smaller = more precise matches.`
-                            )}
-                    </label>
-                    <label>
-                      {localized('Chunk overlap (chars)')}
-                      <input
-                        type="number"
-                        min={0}
-                        max={800}
-                        step={25}
-                        defaultValue={adv.chunkOverlap}
-                        onChange={(e) => _adv('chunkOverlap', Number(e.target.value))}
-                        onBlur={(e) => this._set(K.chunkOverlap, Number(e.target.value))}
-                      />
-                      {adv.chunkOverlap >= adv.chunkSize * 0.5
-                        ? hint(`${overlapPct}% of chunk. Overlap above 50% bloats the index.`, true)
-                        : adv.chunkOverlap < adv.chunkSize * 0.08
-                          ? hint(
-                              `${overlapPct}% of chunk. Low overlap may miss context at boundaries.`,
-                              true
-                            )
-                          : hint(
-                              `${overlapPct}% of chunk: text shared between adjacent segments to preserve context.`
-                            )}
-                    </label>
-                    <label>
-                      {localized('Top-K sources retrieved')}
-                      <input
-                        type="number"
-                        min={1}
-                        max={30}
-                        defaultValue={adv.retrieveK}
-                        onChange={(e) => _adv('retrieveK', Number(e.target.value))}
-                        onBlur={(e) => this._set(K.retrieveK, Number(e.target.value))}
-                      />
-                      {kbChars > adv.contextBudget * 0.7
-                        ? hint(
-                            `~${kbChars.toLocaleString()} chars of KB may crowd out thread content. Raise context budget or lower K.`,
-                            true
-                          )
-                        : hint(
-                            `~${kbChars.toLocaleString()} chars of knowledge base injected per turn.`
-                          )}
-                    </label>
-                    <label>
-                      {localized('Relevance threshold')}
-                      <input
-                        type="number"
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        defaultValue={adv.minScore}
-                        onChange={(e) => _adv('minScore', Number(e.target.value))}
-                        onBlur={(e) => this._set(K.minScore, Number(e.target.value))}
-                      />
-                      {adv.minScore === 0
-                        ? hint('Disabled: every top-K source is injected, relevant or not', true)
-                        : adv.minScore > 0.6
-                          ? hint('Very strict: most sources will be filtered out', true)
-                          : hint(
-                              'Sources scoring below this similarity are dropped. Exact keyword matches always pass.'
-                            )}
-                    </label>
-                    <label>
-                      {localized('Context budget (chars)')}
-                      <input
-                        type="number"
-                        min={1000}
-                        max={128000}
-                        step={1000}
-                        defaultValue={adv.contextBudget}
-                        onChange={(e) => _adv('contextBudget', Number(e.target.value))}
-                        onBlur={(e) => this._set(K.contextBudget, Number(e.target.value))}
-                      />
-                      {adv.contextBudget < 8000
-                        ? hint(
-                            `About ${Math.round(adv.contextBudget / 4).toLocaleString()} tokens. Threads will be heavily truncated.`,
-                            true
-                          )
-                        : hint(
-                            `About ${Math.round(adv.contextBudget / 4).toLocaleString()} tokens · History ${histChars.toLocaleString()} / Thread+KB ${ctxChars.toLocaleString()} chars`
-                          )}
-                    </label>
-                    <label>
-                      {localized('History fraction')}
-                      <input
-                        type="number"
-                        min={0.1}
-                        max={0.9}
-                        step={0.05}
-                        defaultValue={adv.historyFraction}
-                        onChange={(e) => _adv('historyFraction', Number(e.target.value))}
-                        onBlur={(e) => this._set(K.historyFraction, Number(e.target.value))}
-                      />
-                      {adv.historyFraction > 0.6
-                        ? hint(
-                            `${Math.round(adv.historyFraction * 100)}% for history. Little budget left for email context.`,
-                            true
-                          )
-                        : adv.historyFraction < 0.15
-                          ? hint(
-                              `${Math.round(adv.historyFraction * 100)}% for history. AI may lose track of earlier turns.`,
-                              true
-                            )
-                          : hint(
-                              `${Math.round(adv.historyFraction * 100)}% for past turns · ${Math.round((1 - adv.historyFraction) * 100)}% for thread + KB sources`
-                            )}
-                    </label>
-                    <label>
-                      {localized('Max agent steps')}
-                      <input
-                        type="number"
-                        min={1}
-                        max={20}
-                        defaultValue={adv.maxAgentSteps}
-                        onChange={(e) => _adv('maxAgentSteps', Number(e.target.value))}
-                        onBlur={(e) => this._set(K.maxAgentSteps, Number(e.target.value))}
-                      />
-                      {adv.maxAgentSteps <= 2
-                        ? hint('Very low: only simple single-tool lookups', true)
-                        : adv.maxAgentSteps >= 15
-                          ? hint('High: may be slow for simple questions', true)
-                          : adv.maxAgentSteps <= 5
-                            ? hint('Good for quick lookups. Raise to 8+ for multi-step research.')
-                            : hint(
-                                'Good for multi-hop research (search, then read, then summarise).'
-                              )}
-                    </label>
-                    <label>
-                      {localized('Web search results')}
-                      <input
-                        type="number"
-                        min={1}
-                        max={20}
-                        defaultValue={adv.webSearchResults}
-                        onChange={(e) => _adv('webSearchResults', Number(e.target.value))}
-                        onBlur={(e) => this._set(K.webSearchResults, Number(e.target.value))}
-                      />
-                      {adv.webSearchResults < 3
-                        ? hint('Too few: AI may miss important results', true)
-                        : adv.webSearchResults > 15
-                          ? hint('Many results add noise. 5 to 10 is usually optimal.', true)
-                          : hint('Number of snippets passed to the AI per web search call.')}
-                    </label>
-                  </div>
-                  <div className="ai-prefs-adv-actions">
-                    <button className="btn" onClick={this._resetAdvanced}>
-                      {localized('Reset to defaults')}
-                    </button>
-                    <span className="ai-prefs-inline-hint">
-                      {localized(
-                        'Chunk size or overlap changes require re-indexing the knowledge base.'
-                      )}
-                    </span>
-                  </div>
-                </div>
-              );
+    const rows: Array<{
+      field: keyof typeof adv;
+      configKey: string;
+      label: string;
+      min: number;
+      max: number;
+      step?: number;
+      hint: React.ReactNode | { type: 'warning'; message: React.ReactNode };
+    }> = [
+      {
+        field: 'chunkSize',
+        configKey: K.chunkSize,
+        label: localized('Chunk size (chars)'),
+        min: 200,
+        max: 4000,
+        step: 50,
+        hint:
+          adv.chunkSize < 400
+            ? warn(localized('Very small: may split a topic mid-sentence'))
+            : adv.chunkSize > 2000
+              ? warn(localized('Large chunks reduce retrieval precision'))
+              : localized(
+                  '~%@ words per segment. Smaller = more precise matches.',
+                  String(Math.round(adv.chunkSize / 5))
+                ),
+      },
+      {
+        field: 'chunkOverlap',
+        configKey: K.chunkOverlap,
+        label: localized('Chunk overlap (chars)'),
+        min: 0,
+        max: 800,
+        step: 25,
+        hint:
+          adv.chunkOverlap >= adv.chunkSize * 0.5
+            ? warn(localized('%@% of chunk. Overlap above 50% bloats the index.', overlapPct))
+            : adv.chunkOverlap < adv.chunkSize * 0.08
+              ? warn(
+                  localized('%@% of chunk. Low overlap may miss context at boundaries.', overlapPct)
+                )
+              : localized(
+                  '%@% of chunk: text shared between adjacent segments to preserve context.',
+                  overlapPct
+                ),
+      },
+      {
+        field: 'retrieveK',
+        configKey: K.retrieveK,
+        label: localized('Top-K sources retrieved'),
+        min: 1,
+        max: 30,
+        hint:
+          kbChars > adv.contextBudget * 0.7
+            ? warn(
+                localized(
+                  '~%@ chars of KB may crowd out thread content. Raise context budget or lower K.',
+                  kbChars.toLocaleString()
+                )
+              )
+            : localized('~%@ chars of knowledge base injected per turn.', kbChars.toLocaleString()),
+      },
+      {
+        field: 'minScore',
+        configKey: K.minScore,
+        label: localized('Relevance threshold'),
+        min: 0,
+        max: 1,
+        step: 0.05,
+        hint:
+          adv.minScore === 0
+            ? warn(localized('Disabled: every top-K source is injected, relevant or not'))
+            : adv.minScore > 0.6
+              ? warn(localized('Very strict: most sources will be filtered out'))
+              : localized(
+                  'Sources scoring below this similarity are dropped. Exact keyword matches always pass.'
+                ),
+      },
+      {
+        field: 'contextBudget',
+        configKey: K.contextBudget,
+        label: localized('Context budget (chars)'),
+        min: 1000,
+        max: 128000,
+        step: 1000,
+        hint:
+          adv.contextBudget < 8000
+            ? warn(localized('About %@ tokens. Threads will be heavily truncated.', tokens))
+            : localized(
+                'About %@ tokens · History %@ / Thread+KB %@ chars',
+                tokens,
+                histChars.toLocaleString(),
+                ctxChars.toLocaleString()
+              ),
+      },
+      {
+        field: 'historyFraction',
+        configKey: K.historyFraction,
+        label: localized('History fraction'),
+        min: 0.1,
+        max: 0.9,
+        step: 0.05,
+        hint:
+          adv.historyFraction > 0.6
+            ? warn(
+                localized(
+                  '%@% for history. Little budget left for email context.',
+                  pct(adv.historyFraction)
+                )
+              )
+            : adv.historyFraction < 0.15
+              ? warn(
+                  localized(
+                    '%@% for history. AI may lose track of earlier turns.',
+                    pct(adv.historyFraction)
+                  )
+                )
+              : localized(
+                  '%@% for past turns · %@% for thread + KB sources',
+                  pct(adv.historyFraction),
+                  pct(1 - adv.historyFraction)
+                ),
+      },
+      {
+        field: 'maxAgentSteps',
+        configKey: K.maxAgentSteps,
+        label: localized('Max agent steps'),
+        min: 1,
+        max: 20,
+        hint:
+          adv.maxAgentSteps <= 2
+            ? warn(localized('Very low: only simple single-tool lookups'))
+            : adv.maxAgentSteps >= 15
+              ? warn(localized('High: may be slow for simple questions'))
+              : adv.maxAgentSteps <= 5
+                ? localized('Good for quick lookups. Raise to 8+ for multi-step research.')
+                : localized('Good for multi-hop research (search, then read, then summarise).'),
+      },
+      {
+        field: 'webSearchResults',
+        configKey: K.webSearchResults,
+        label: localized('Web search results'),
+        min: 1,
+        max: 20,
+        hint:
+          adv.webSearchResults < 3
+            ? warn(localized('Too few: AI may miss important results'))
+            : adv.webSearchResults > 15
+              ? warn(localized('Many results add noise. 5 to 10 is usually optimal.'))
+              : localized('Number of snippets passed to the AI per web search call.'),
+      },
+    ];
 
-              return (
-                <div className="ai-prefs-grid-wrap">
-                  {/* Mode selector */}
-                  <div className="ai-rag-mode-selector">
-                    {(
-                      [
-                        ['default', localized('Default')],
-                        ['auto-tune', localized('Auto-tune')],
-                        ['custom', localized('Custom')],
-                      ] as Array<['default' | 'auto-tune' | 'custom', string]>
-                    ).map(([id, label]) => (
-                      <button
-                        key={id}
-                        className={ragMode === id ? 'active' : ''}
-                        onClick={() => this._setRagMode(id)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+    return (
+      <>
+        {rows.map(({ field, configKey, label, min, max, step, hint }) => {
+          const id = `ai-param-${field}`;
+          return (
+            <SettingsRow key={field} label={<label htmlFor={id}>{label}</label>} hint={hint}>
+              <input
+                id={id}
+                type="number"
+                min={min}
+                max={max}
+                step={step}
+                defaultValue={adv[field]}
+                onChange={(e) => setAdv(field, Number(e.target.value))}
+                onBlur={(e) => this._set(configKey, Number(e.target.value))}
+              />
+            </SettingsRow>
+          );
+        })}
+        <SettingsRow
+          hint={localized('Chunk size or overlap changes require re-indexing the knowledge base.')}
+        >
+          <button className="btn" onClick={this._resetAdvanced}>
+            {localized('Reset to defaults')}
+          </button>
+        </SettingsRow>
+      </>
+    );
+  }
 
-                  {/* Mode descriptions */}
-                  <div className="ai-prefs-mode-description">
-                    {ragMode === 'default' &&
-                      localized('Uses proven defaults that work well for most email setups.')}
-                    {ragMode === 'auto-tune' &&
-                      localized(
-                        'Parameters computed from your indexed emails and the selected model context window.'
-                      )}
-                    {ragMode === 'custom' && localized('Fine-tune every parameter manually.')}
-                  </div>
+  _renderAutoTuneRows() {
+    const { preferSpeed, autoTuning, autoTuneStats, autoTuneValues } = this.state;
+    let status: React.ReactNode;
+    if (autoTuning) {
+      status = (
+        <SettingsRow
+          label={localized('Auto-tune')}
+          hint={localized('Computing from your indexed emails…')}
+        />
+      );
+    } else if (autoTuneValues && autoTuneStats) {
+      const note = autoTuneDescription(autoTuneStats, AIConfig.getModel(), preferSpeed);
+      status = (
+        <>
+          {this._renderReadOnlyParams(autoTuneValues)}
+          <SettingsRow
+            label={localized('Auto-tune')}
+            hint={
+              autoTuneStats.messageCount === 0
+                ? {
+                    type: 'warning',
+                    message: localized('No emails indexed yet. Index first for best results.'),
+                  }
+                : note
+            }
+          >
+            <button className="btn" onClick={this._runAutoTune}>
+              {localized('Recompute')}
+            </button>
+          </SettingsRow>
+        </>
+      );
+    } else {
+      status = (
+        <SettingsRow label={localized('Auto-tune')}>
+          <button className="btn" onClick={this._runAutoTune}>
+            {localized('Compute now')}
+          </button>
+        </SettingsRow>
+      );
+    }
+    return (
+      <>
+        <SettingsRow
+          label={localized('Prioritize speed (smaller context, good for slower hardware)')}
+        >
+          <Switch
+            checked={preferSpeed}
+            onChange={() => this._setPreferSpeed(!this.state.preferSpeed)}
+            label={localized('Prioritize speed (smaller context, good for slower hardware)')}
+          />
+        </SettingsRow>
+        {status}
+      </>
+    );
+  }
 
-                  {/* Mode content */}
-                  {ragMode === 'default' && readOnlyGrid(RAG_DEFAULTS as AutoTuneResult)}
+  _renderRagGroup() {
+    const { advancedOpen, ragMode } = this.state;
+    const modes: Array<['default' | 'auto-tune' | 'custom', string]> = [
+      ['default', localized('Default')],
+      ['auto-tune', localized('Auto-tune')],
+      ['custom', localized('Custom')],
+    ];
+    const modeDescription =
+      ragMode === 'default'
+        ? localized('Uses proven defaults that work well for most email setups.')
+        : ragMode === 'auto-tune'
+          ? localized(
+              'Parameters computed from your indexed emails and the selected model context window.'
+            )
+          : localized('Fine-tune every parameter manually.');
 
-                  {ragMode === 'auto-tune' && (
-                    <label className="ai-prefs-prefer-speed">
-                      <input
-                        type="checkbox"
-                        checked={preferSpeed}
-                        onChange={(e) => this._setPreferSpeed(e.target.checked)}
-                      />
-                      {localized('Prioritize speed (smaller context, good for slower hardware)')}
-                    </label>
-                  )}
+    return (
+      <SettingsGroup heading={localized('RAG and agent parameters')}>
+        <SettingsRow>
+          <button
+            className="btn"
+            aria-expanded={advancedOpen}
+            onClick={() => this.setState({ advancedOpen: !advancedOpen })}
+          >
+            {advancedOpen
+              ? localized('Hide advanced settings')
+              : localized('Show advanced settings')}
+          </button>
+        </SettingsRow>
+        {advancedOpen && (
+          <>
+            <SettingsRow label={localized('Parameters')} hint={modeDescription}>
+              <div className="ai-rag-mode-selector">
+                {modes.map(([id, label]) => (
+                  <button
+                    key={id}
+                    className={ragMode === id ? 'active' : ''}
+                    aria-pressed={ragMode === id}
+                    onClick={() => this._setRagMode(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </SettingsRow>
+            <React.Fragment key={this.state.advancedResetKey}>
+              {ragMode === 'default' && this._renderReadOnlyParams(RAG_DEFAULTS as AutoTuneResult)}
+              {ragMode === 'auto-tune' && this._renderAutoTuneRows()}
+              {ragMode === 'custom' && this._renderEditableParams()}
+            </React.Fragment>
+          </>
+        )}
+      </SettingsGroup>
+    );
+  }
 
-                  {ragMode === 'auto-tune' &&
-                    (autoTuning ? (
-                      <div className="ai-prefs-status-line">
-                        {localized('Computing from your indexed emails…')}
-                      </div>
-                    ) : autoTuneValues && autoTuneStats ? (
-                      <div>
-                        {readOnlyGrid(
-                          autoTuneValues,
-                          autoTuneDescription(autoTuneStats, AIConfig.getModel(), preferSpeed)
-                        )}
-                        <div className="ai-prefs-block">
-                          <button className="btn" onClick={this._runAutoTune}>
-                            {localized('Recompute')}
-                          </button>
-                          {autoTuneStats.messageCount === 0 && (
-                            <span className="ai-prefs-inline-hint warn">
-                              {localized('No emails indexed yet. Index first for best results.')}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="ai-prefs-block">
-                        <button className="btn" onClick={this._runAutoTune}>
-                          {localized('Compute now')}
-                        </button>
-                      </div>
-                    ))}
-
-                  {ragMode === 'custom' && editableGrid}
-                </div>
-              );
-            })()}
-          </details>
-        </section>
-
-        <section>
-          <h3>{localized('Web search (agent skill)')}</h3>
-          <label>
-            <input
-              type="checkbox"
-              checked={AIConfig.isWebSearchEnabled()}
-              onChange={(e) => this._set(K.webSearchEnabled, e.target.checked)}
-            />{' '}
-            {localized('Enable web search')}
-          </label>
-          {AIConfig.isWebSearchEnabled() && (
-            <>
-              <label>
-                {localized('Provider')}
-                <select
-                  value={this.state.webSearchProvider}
-                  onChange={(e) => {
-                    const id = e.target.value;
-                    const preset = WEB_SEARCH_PROVIDERS.find((p) => p.id === id);
-                    this.setState({ webSearchProvider: id });
-                    if (preset && preset.url) this._set(K.webSearchUrl, preset.url);
-                  }}
-                >
-                  {WEB_SEARCH_PROVIDERS.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}
-                      {p.sublabel ? ` (${p.sublabel})` : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {(() => {
-                const preset = WEB_SEARCH_PROVIDERS.find(
-                  (p) => p.id === this.state.webSearchProvider
-                );
-                return (
-                  <>
-                    {(this.state.webSearchProvider === 'custom' ||
-                      this.state.webSearchProvider === 'searxng') && (
-                      <label>
-                        {localized('Provider URL')}
-                        <input
-                          key={this.state.webSearchProvider}
-                          type="text"
-                          defaultValue={AIConfig.getWebSearchUrl()}
-                          onBlur={(e) => this._set(K.webSearchUrl, e.target.value)}
-                        />
-                      </label>
-                    )}
-                    {preset?.id !== 'searxng' && preset?.id !== 'custom' && (
-                      <label>
-                        {localized('API key')}
-                        {preset?.keyUrl && (
-                          <span className="ai-prefs-inline-hint">
-                            {localized('Get one at')}{' '}
-                            <a
-                              href={preset.keyUrl}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                require('electron').shell.openExternal(preset.keyUrl as string);
-                              }}
-                            >
-                              {preset.keyUrl.replace('https://', '')}
-                            </a>
-                          </span>
-                        )}
-                        <input
-                          type="password"
-                          value={this.state.webSearchApiKey}
-                          onChange={(e) => this.setState({ webSearchApiKey: e.target.value })}
-                          onBlur={(e) => this._saveKey(KEY_WEBSEARCH_API, e.target.value)}
-                        />
-                      </label>
-                    )}
-                  </>
-                );
-              })()}
-            </>
-          )}
-        </section>
-
-        <section>
-          <h3>{localized('Agent skills')}</h3>
-          <p className="ai-prefs-lead">
-            {localized(
-              'Archive and Trash actions require explicit confirmation before executing. All are enabled by default and can be turned off here.'
+  _renderWebSearchGroup() {
+    const K = AIConfig.keys;
+    const enabled = AIConfig.isWebSearchEnabled();
+    const { webSearchProvider } = this.state;
+    const preset = WEB_SEARCH_PROVIDERS.find((p) => p.id === webSearchProvider);
+    return (
+      <SettingsGroup heading={localized('Web search (agent skill)')}>
+        <SettingsRow label={localized('Enable web search')}>
+          <Switch
+            checked={enabled}
+            onChange={() => this._set(K.webSearchEnabled, !AIConfig.isWebSearchEnabled())}
+            label={localized('Enable web search')}
+          />
+        </SettingsRow>
+        {enabled && (
+          <>
+            <SettingsRow label={localized('Provider')}>
+              <TextSelect
+                aria-label={localized('Provider')}
+                value={webSearchProvider}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  const next = WEB_SEARCH_PROVIDERS.find((p) => p.id === id);
+                  this.setState({ webSearchProvider: id });
+                  if (next && next.url) this._set(K.webSearchUrl, next.url);
+                }}
+              >
+                {WEB_SEARCH_PROVIDERS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                    {p.sublabel ? ` (${p.sublabel})` : ''}
+                  </option>
+                ))}
+              </TextSelect>
+            </SettingsRow>
+            {(webSearchProvider === 'custom' || webSearchProvider === 'searxng') && (
+              <SettingsRow label={localized('Provider URL')}>
+                <input
+                  key={webSearchProvider}
+                  className="text-field"
+                  aria-label={localized('Provider URL')}
+                  defaultValue={AIConfig.getWebSearchUrl()}
+                  onBlur={(e) => this._set(K.webSearchUrl, e.target.value)}
+                />
+              </SettingsRow>
             )}
-          </p>
+            {preset?.id !== 'searxng' && preset?.id !== 'custom' && (
+              <SettingsRow
+                label={localized('API key')}
+                hint={
+                  preset?.keyUrl ? (
+                    <>
+                      {localized('Get one at')}{' '}
+                      <a
+                        href={preset.keyUrl}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          require('electron').shell.openExternal(preset.keyUrl as string);
+                        }}
+                      >
+                        {preset.keyUrl.replace('https://', '')}
+                      </a>
+                    </>
+                  ) : undefined
+                }
+              >
+                <input
+                  type="password"
+                  aria-label={localized('API key')}
+                  value={this.state.webSearchApiKey}
+                  onChange={(e) => this.setState({ webSearchApiKey: e.target.value })}
+                  onBlur={(e) => this._saveKey(KEY_WEBSEARCH_API, e.target.value)}
+                />
+              </SettingsRow>
+            )}
+          </>
+        )}
+      </SettingsGroup>
+    );
+  }
 
-          <label>
-            <input
-              type="checkbox"
-              checked={AIConfig.isSkillSendEmailEnabled()}
-              onChange={(e) => this._set(K.skillSendEmail, e.target.checked)}
-            />{' '}
-            {localized('Send email')}
-            <div className="ai-prefs-skill-hint">
-              {localized(
-                'Allow the AI to compose emails and open them in the Composer for review before sending.'
-              )}
-            </div>
-          </label>
+  _renderSkillsGroup() {
+    const K = AIConfig.keys;
+    const skills = [
+      {
+        key: K.skillSendEmail,
+        enabled: AIConfig.isSkillSendEmailEnabled(),
+        label: localized('Send email'),
+        hint: localized(
+          'Allow the AI to compose emails and open them in the Composer for review before sending.'
+        ),
+      },
+      {
+        key: K.skillTrashThread,
+        enabled: AIConfig.isSkillTrashThreadEnabled(),
+        label: localized('Move threads to Trash'),
+        hint: localized(
+          'Allow the AI to move threads to Trash. Threads remain recoverable from the Trash folder.'
+        ),
+      },
+      {
+        key: K.skillArchiveThread,
+        enabled: AIConfig.isSkillArchiveThreadEnabled(),
+        label: localized('Archive threads'),
+        hint: localized('Allow the AI to archive threads.'),
+      },
+    ];
+    return (
+      <SettingsGroup
+        heading={localized('Agent skills')}
+        description={localized(
+          'Archive and Trash actions require explicit confirmation before executing. All are enabled by default and can be turned off here.'
+        )}
+      >
+        {skills.map(({ key, enabled, label, hint }) => (
+          <SettingsRow key={key} label={label} hint={hint}>
+            <Switch checked={enabled} onChange={() => this._set(key, !enabled)} label={label} />
+          </SettingsRow>
+        ))}
+      </SettingsGroup>
+    );
+  }
 
-          <label>
-            <input
-              type="checkbox"
-              checked={AIConfig.isSkillTrashThreadEnabled()}
-              onChange={(e) => this._set(K.skillTrashThread, e.target.checked)}
-            />{' '}
-            {localized('Move threads to Trash')}
-            <div className="ai-prefs-skill-hint">
-              {localized(
-                'Allow the AI to move threads to Trash. Threads remain recoverable from the Trash folder.'
-              )}
-            </div>
-          </label>
-
-          <label>
-            <input
-              type="checkbox"
-              checked={AIConfig.isSkillArchiveThreadEnabled()}
-              onChange={(e) => this._set(K.skillArchiveThread, e.target.checked)}
-            />{' '}
-            {localized('Archive threads')}
-            <div className="ai-prefs-skill-hint">
-              {localized('Allow the AI to archive threads.')}
-            </div>
-          </label>
-        </section>
-
+  render() {
+    const K = AIConfig.keys;
+    return (
+      <div className="container-ai-assistant">
+        <SettingsPageHeading>{localized('AI Assistant')}</SettingsPageHeading>
+        <SettingsGroup>
+          <SettingsRow label={localized('Enable AI assistant')}>
+            <Switch
+              checked={AIConfig.isEnabled()}
+              onChange={() => this._set(K.enabled, !AIConfig.isEnabled())}
+              label={localized('Enable AI assistant')}
+            />
+          </SettingsRow>
+        </SettingsGroup>
+        {this._renderChatModelGroup()}
+        {this._renderKnowledgeBaseGroup()}
+        {this._renderRagGroup()}
+        {this._renderWebSearchGroup()}
+        {this._renderSkillsGroup()}
         <ComposerInstructionsSection />
       </div>
     );
