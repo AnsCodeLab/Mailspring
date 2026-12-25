@@ -1,0 +1,371 @@
+@import 'ui-variables';
+
+// What lives inside an assistant reply: headings, quotes, code, tables, charts.
+// Sizes are em or inherit so the panel's own type scale carries through.
+
+.ai-md {
+  font-size: inherit;
+  line-height: inherit;
+  min-width: 0;
+
+  > :first-child {
+    margin-top: 0;
+  }
+  > :last-child {
+    margin-bottom: 0;
+  }
+
+  .ai-md-heading {
+    font-weight: 700;
+    font-size: 1em;
+    margin: 0.7em 0 0.3em;
+    &:first-child {
+      margin-top: 0;
+    }
+  }
+
+  .ai-md-hr {
+    border: none;
+    border-top: 1px solid @border-color-divider;
+    margin: 0.7em 0;
+  }
+
+  .ai-md-blockquote {
+    border-left: 3px solid @border-color-divider;
+    margin: 0.4em 0;
+    padding: 0.15em 0 0.15em 0.8em;
+    color: @text-color-subtle;
+  }
+
+  .ai-md-raw {
+    white-space: pre-wrap;
+  }
+
+  .ai-md-remote-image {
+    color: @text-color-subtle;
+    word-break: break-all;
+  }
+
+  .ai-md-img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 4px;
+  }
+
+  a {
+    color: @text-color-link;
+    text-decoration: underline;
+    word-break: break-word;
+  }
+
+  li > p {
+    margin: 0 0 0.3em;
+  }
+  li > ul,
+  li > ol {
+    margin: 0.2em 0 0;
+  }
+  .ai-md-task {
+    list-style: none;
+    margin-left: -1.2em;
+    input[type='checkbox'] {
+      margin: 0 0.5em 0 0;
+      vertical-align: -0.1em;
+    }
+  }
+
+  .ai-inline-code {
+    font-family: @font-family-monospace;
+    font-size: 0.92em;
+    background: color-mix(in srgb, @text-color 8%, @background-primary);
+    border: 1px solid @border-color-divider;
+    border-radius: 3px;
+    padding: 0 0.3em;
+    word-break: break-word;
+  }
+
+  // Horizontal scrollers follow the theme instead of the platform's light scrollbar.
+  .ai-md-table-scroll,
+  .ai-code-block pre {
+    scrollbar-width: thin;
+    scrollbar-color: @text-color-very-subtle transparent;
+  }
+
+  // ─── Code ─────────────────────────────────────────────────────────────────────
+
+  .ai-code-block {
+    margin: 0.5em 0;
+    background: color-mix(in srgb, @text-color 5%, @background-primary);
+    border: 1px solid @border-color-divider;
+    border-radius: 8px;
+    overflow: hidden;
+
+    .ai-code-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 1.9em;
+      padding: 0 0.4em 0 0.8em;
+      border-bottom: 1px solid @border-color-divider;
+      background: color-mix(in srgb, @text-color 4%, @background-primary);
+    }
+    .ai-code-lang {
+      font-size: 0.8em;
+      color: @text-color-subtle;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .ai-code-copy {
+      margin-left: auto;
+    }
+    pre {
+      margin: 0;
+      padding: 0.7em 0.9em;
+      overflow-x: auto;
+      background: transparent;
+      border: none;
+    }
+    code {
+      font-family: @font-family-monospace;
+      font-size: 0.92em;
+      line-height: 1.5;
+      white-space: pre;
+      background: transparent;
+      color: @text-color;
+    }
+
+    // Token colours: every hue is mixed with the theme's text colour so contrast holds in
+    // both the light and the dark themes.
+    .hljs-comment,
+    .hljs-quote {
+      color: @text-color-very-subtle;
+      font-style: italic;
+    }
+    .hljs-keyword,
+    .hljs-selector-tag,
+    .hljs-literal,
+    .hljs-doctag {
+      color: color-mix(in srgb, @blue 62%, @text-color);
+    }
+    .hljs-string,
+    .hljs-regexp,
+    .hljs-addition {
+      color: color-mix(in srgb, @background-color-success 62%, @text-color);
+    }
+    .hljs-number,
+    .hljs-symbol,
+    .hljs-bullet,
+    .hljs-variable,
+    .hljs-template-variable {
+      color: color-mix(in srgb, @background-color-warning 55%, @text-color);
+    }
+    .hljs-title,
+    .hljs-section {
+      color: color-mix(in srgb, #a855f7 60%, @text-color);
+    }
+    .hljs-type,
+    .hljs-built_in,
+    .hljs-attr,
+    .hljs-attribute,
+    .hljs-name,
+    .hljs-selector-class,
+    .hljs-selector-id {
+      color: color-mix(in srgb, @blue-light 70%, @text-color);
+    }
+    .hljs-meta {
+      color: @text-color-subtle;
+    }
+    .hljs-deletion {
+      color: color-mix(in srgb, @background-color-error 65%, @text-color);
+    }
+    .hljs-emphasis {
+      font-style: italic;
+    }
+    .hljs-strong {
+      font-weight: 700;
+    }
+  }
+
+  .ai-code-copy,
+  .ai-md-table-copy {
+    font-size: 0.8em;
+    line-height: 1.4;
+    padding: 0.1em 0.6em;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: @text-color-subtle;
+    cursor: pointer;
+    &:hover {
+      color: @text-color;
+      border-color: @border-color-divider;
+      background: @background-primary;
+    }
+  }
+
+  // ─── Tables ───────────────────────────────────────────────────────────────────
+
+  .ai-md-table-wrap {
+    margin: 0.5em 0;
+    border: 1px solid @border-color-divider;
+    border-radius: 8px;
+    overflow: hidden;
+
+    .ai-md-table-actions {
+      display: flex;
+      justify-content: flex-end;
+      padding: 0.15em 0.4em;
+      border-bottom: 1px solid @border-color-divider;
+      background: color-mix(in srgb, @text-color 4%, @background-primary);
+    }
+  }
+  .ai-md-table-scroll {
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .ai-md-table {
+    border-collapse: collapse;
+    font-size: 0.95em;
+    min-width: 100%;
+
+    th,
+    td {
+      padding: 0.35em 0.8em;
+      border-bottom: 1px solid @border-color-divider;
+      white-space: nowrap;
+      text-align: left;
+    }
+    thead th {
+      font-weight: 600;
+      background: color-mix(in srgb, @text-color 6%, @background-primary);
+    }
+    tbody tr:nth-child(even) td {
+      background: color-mix(in srgb, @text-color 3%, @background-primary);
+    }
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+  }
+
+  // ─── Charts ───────────────────────────────────────────────────────────────────
+
+  .ai-chart {
+    margin: 0.5em 0;
+    padding: 0.6em 0.7em 0.5em;
+    border: 1px solid @border-color-divider;
+    border-radius: 8px;
+    background: @background-primary;
+  }
+  .ai-chart-title {
+    font-weight: 600;
+    margin-bottom: 0.3em;
+  }
+  .ai-chart-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+  .ai-chart-grid {
+    stroke: @border-color-divider;
+    stroke-width: 1;
+  }
+  .ai-chart-axis {
+    stroke: @text-color-very-subtle;
+    stroke-width: 1;
+  }
+  .ai-chart-tick,
+  .ai-chart-label {
+    font-size: 10px;
+    fill: @text-color-subtle;
+  }
+  .ai-chart-line {
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  .ai-chart-area {
+    fill-opacity: 0.22;
+  }
+  .ai-chart-point {
+    stroke: @background-primary;
+    stroke-width: 1.5;
+  }
+  .ai-chart-slice {
+    stroke: @background-primary;
+    stroke-width: 1.5;
+  }
+  .ai-chart-slice-label {
+    font-size: 10px;
+    font-weight: 600;
+    fill: #fff;
+    stroke: rgba(0, 0, 0, 0.45);
+    stroke-width: 2.5px;
+    paint-order: stroke;
+    pointer-events: none;
+  }
+  .ai-chart-bar:hover,
+  .ai-chart-point:hover,
+  .ai-chart-slice:hover {
+    opacity: 0.8;
+  }
+
+  .ai-chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2em 1em;
+    list-style: none;
+    margin: 0.4em 0 0;
+    padding: 0;
+    font-size: 0.9em;
+    li {
+      display: inline-flex;
+      align-items: center;
+      margin: 0;
+      color: @text-color-subtle;
+    }
+  }
+  .ai-chart-swatch {
+    display: inline-block;
+    width: 0.7em;
+    height: 0.7em;
+    margin-right: 0.4em;
+    border-radius: 2px;
+    background: currentColor;
+  }
+
+  // Series colours come from the theme's own palette; the svg marks use currentColor.
+  .ai-chart-series-1 {
+    color: @blue;
+  }
+  .ai-chart-series-2 {
+    color: @background-color-success;
+  }
+  .ai-chart-series-3 {
+    color: @background-color-warning;
+  }
+  .ai-chart-series-4 {
+    color: color-mix(in srgb, @blue 50%, @background-color-error);
+  }
+  .ai-chart-series-5 {
+    color: @blue-light;
+  }
+  .ai-chart-series-6 {
+    color: @background-color-pending;
+  }
+
+  .ai-chart-pending {
+    margin: 0.5em 0;
+    padding: 1.2em 0.8em;
+    border: 1px dashed @border-color-divider;
+    border-radius: 8px;
+    color: @text-color-subtle;
+    font-style: italic;
+    text-align: center;
+  }
+  .ai-chart-error {
+    margin: 0.2em 0 0.5em;
+    font-size: 0.9em;
+    color: @text-color-subtle;
+  }
+}
