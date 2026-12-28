@@ -2,7 +2,35 @@ import {
   applyToolbarChromeFloor,
   FIXED_LAST_COLUMN_TOOLBAR_MIN_WIDTH,
   GLOBAL_TOOLBAR_CHROME_MIN_WIDTH,
+  windowMinimumWidth,
 } from '../src/sheet';
+
+describe('windowMinimumWidth', () => {
+  let frame: HTMLElement;
+
+  beforeEach(() => {
+    frame = document.createElement('main');
+    frame.style.cssText = 'position: relative; width: 600px; height: 10px;';
+    document.body.appendChild(frame);
+  });
+
+  afterEach(() => frame.remove());
+
+  it('adds the space around the sheets and scales CSS pixels to screen pixels', () => {
+    const sheet = document.createElement('div');
+    sheet.style.position = 'absolute';
+    frame.appendChild(sheet);
+    const chrome = window.innerWidth - 600;
+
+    expect(windowMinimumWidth([{ minWidth: 200 }, { minWidth: 100 }], sheet, 1.5)).toBe(
+      Math.ceil((300 + chrome) * 1.5)
+    );
+  });
+
+  it('counts only the columns before the sheet is laid out', () => {
+    expect(windowMinimumWidth([{ minWidth: 200 }], null, 2)).toBe(400);
+  });
+});
 
 describe('applyToolbarChromeFloor', () => {
   it('raises the last column minWidth to the toolbar chrome floor when it is smaller', () => {

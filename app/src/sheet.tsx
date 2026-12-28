@@ -1,4 +1,5 @@
 import React, { CSSProperties } from 'react';
+import { webFrame } from 'electron';
 
 import { localized, Utils, ComponentRegistry, WorkspaceStore } from 'mailspring-exports';
 import { InjectedComponentSet } from './components/injected-component-set';
@@ -40,6 +41,19 @@ export function applyToolbarChromeFloor<T extends { minWidth: number; maxWidth?:
     const floor = fixed ? FIXED_LAST_COLUMN_TOOLBAR_MIN_WIDTH : GLOBAL_TOOLBAR_CHROME_MIN_WIDTH;
     return { ...col, minWidth: Math.max(col.minWidth, floor) };
   });
+}
+
+// The window minimum is in screen pixels and must also fit everything around the sheets (the
+// nav rail, the inset card's margin and border), while column minimums are CSS pixels.
+export function windowMinimumWidth(
+  columns: { minWidth: number }[],
+  sheetEl: HTMLElement | null,
+  zoom: number
+): number {
+  const frame = sheetEl?.offsetParent as HTMLElement | null;
+  const chrome = frame ? window.innerWidth - frame.getBoundingClientRect().width : 0;
+  const content = columns.reduce((sum, col) => sum + col.minWidth, 0);
+  return Math.ceil((content + chrome) * zoom);
 }
 
 const COLUMN_META: Record<string, { role: string; label: () => string }> = {
@@ -97,6 +111,7 @@ export default class Sheet extends React.Component<SheetProps, SheetState> {
   };
 
   private unlisteners = [];
+  private _el = React.createRef<HTMLDivElement>();
 
   constructor(props) {
     super(props);
@@ -125,8 +140,9 @@ export default class Sheet extends React.Component<SheetProps, SheetState> {
       this.setState(this._buildState());
     }
     this.props.onColumnSizeChanged(this);
-    const minWidth = this.state.columns.reduce((sum, col) => sum + col.minWidth, 0);
-    AppEnv.setMinimumWidth(minWidth);
+    AppEnv.setMinimumWidth(
+      windowMinimumWidth(this.state.columns, this._el.current, webFrame.getZoomFactor())
+    );
   }
 
   componentWillUnmount() {
@@ -299,6 +315,7 @@ export default class Sheet extends React.Component<SheetProps, SheetState> {
     return (
       <SheetDepthContext.Provider value={this.props.depth}>
         <div
+          ref={this._el}
           data-role="Sheet"
           style={style}
           className={`sheet mode-${this.state.mode}`}
