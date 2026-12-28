@@ -1,4 +1,8 @@
-import { applyToolbarChromeFloor, GLOBAL_TOOLBAR_CHROME_MIN_WIDTH } from '../src/sheet';
+import {
+  applyToolbarChromeFloor,
+  FIXED_LAST_COLUMN_TOOLBAR_MIN_WIDTH,
+  GLOBAL_TOOLBAR_CHROME_MIN_WIDTH,
+} from '../src/sheet';
 
 describe('applyToolbarChromeFloor', () => {
   it('raises the last column minWidth to the toolbar chrome floor when it is smaller', () => {
@@ -21,6 +25,17 @@ describe('applyToolbarChromeFloor', () => {
     expect(out[0].minWidth).toBe(50);
     expect(out[1].minWidth).toBe(60);
     expect(out[2].minWidth).toBe(GLOBAL_TOOLBAR_CHROME_MIN_WIDTH);
+  });
+
+  it('gives a fixed-width last column, docked right of the flexible one, the smaller floor', () => {
+    const columns = [
+      { minWidth: 165, maxWidth: 400 },
+      { minWidth: 480, maxWidth: 10000 },
+      { minWidth: 200, maxWidth: 900 },
+    ];
+    const out = applyToolbarChromeFloor(columns);
+    expect(out[1].minWidth).toBe(480);
+    expect(out[2].minWidth).toBe(FIXED_LAST_COLUMN_TOOLBAR_MIN_WIDTH);
   });
 
   it('does nothing for an empty column list', () => {

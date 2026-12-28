@@ -34,4 +34,53 @@ describe('WorkspaceStore', function () {
       });
     });
   });
+
+  describe('insertColumn', function () {
+    const store = WorkspaceStore as any;
+    const ids = (sheetId: string, mode: string) =>
+      store.Sheet[sheetId].columns[mode].map((l) => l.id);
+
+    beforeEach(function () {
+      store.defineSheet(
+        'ColumnSpecSheet',
+        {},
+        {
+          list: ['RootSidebar', 'ThreadList'],
+          split: ['RootSidebar', 'ThreadList', 'MessageList', 'MessageListSidebar'],
+        }
+      );
+    });
+
+    afterEach(function () {
+      store.undefineSheet('ColumnSpecSheet');
+    });
+
+    it('docks the column before its neighbour, or last in modes without it', function () {
+      store.insertColumn('ColumnSpecSheet', 'SpecChat', 'MessageListSidebar');
+
+      expect(ids('ColumnSpecSheet', 'split')).toEqual([
+        'RootSidebar',
+        'ThreadList',
+        'MessageList',
+        'SpecChat',
+        'MessageListSidebar',
+      ]);
+      expect(ids('ColumnSpecSheet', 'list')).toEqual(['RootSidebar', 'ThreadList', 'SpecChat']);
+    });
+
+    it('does not add the column twice, and removes it with the returned function', function () {
+      const remove = store.insertColumn('ColumnSpecSheet', 'SpecChat', 'MessageListSidebar');
+      store.insertColumn('ColumnSpecSheet', 'SpecChat', 'MessageListSidebar');
+      expect(ids('ColumnSpecSheet', 'split').filter((id) => id === 'SpecChat').length).toBe(1);
+
+      remove();
+      expect(ids('ColumnSpecSheet', 'split')).toEqual([
+        'RootSidebar',
+        'ThreadList',
+        'MessageList',
+        'MessageListSidebar',
+      ]);
+      expect(ids('ColumnSpecSheet', 'list')).toEqual(['RootSidebar', 'ThreadList']);
+    });
+  });
 });

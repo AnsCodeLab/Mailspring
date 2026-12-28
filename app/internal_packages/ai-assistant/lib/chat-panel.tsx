@@ -199,7 +199,6 @@ export default class AIChatPanel extends React.Component<
     citedSources: RetrievedSource[];
     sessionId: string;
     open: boolean;
-    width: number;
     showHistory: boolean;
     historyFilter: string;
     chipDismissedFor: string | null;
@@ -223,13 +222,11 @@ export default class AIChatPanel extends React.Component<
 
   _unsub: () => void;
   _configSub1: { dispose: () => void } | null = null;
-  _configSub2: { dispose: () => void } | null = null;
   _abort: AbortController | null = null;
   _composing = false;
   private __chatStore: ChatStore | null = null;
   private _scrollRef = React.createRef<HTMLDivElement>();
   private _inputRef = React.createRef<HTMLTextAreaElement>();
-  private _resizing = false;
   private _countdownInterval: any = null;
   private _phaseInterval: ReturnType<typeof setInterval> | null = null;
   // The thread the current conversation started under - drives the "Now chatting
@@ -248,7 +245,6 @@ export default class AIChatPanel extends React.Component<
     citedSources: [] as RetrievedSource[],
     sessionId: AIConfig.getCurrentSession(),
     open: AIConfig.isPanelOpen(),
-    width: AIConfig.getPanelWidth(),
     showHistory: false,
     historyFilter: '',
     chipDismissedFor: null as string | null,
@@ -304,9 +300,6 @@ export default class AIChatPanel extends React.Component<
     this._configSub1 = AppEnv.config.onDidChange(AIConfig.keys.panelOpen, () => {
       this.setState({ open: AIConfig.isPanelOpen() });
     });
-    this._configSub2 = AppEnv.config.onDidChange(AIConfig.keys.panelWidth, () => {
-      this.setState({ width: AIConfig.getPanelWidth() });
-    });
   }
 
   componentDidUpdate(_: any, prev: any) {
@@ -317,38 +310,8 @@ export default class AIChatPanel extends React.Component<
     if (this._unsub) this._unsub();
     if (this._abort) this._abort.abort();
     if (this._configSub1) this._configSub1.dispose();
-    if (this._configSub2) this._configSub2.dispose();
     if (this._countdownInterval) clearInterval(this._countdownInterval);
     if (this._phaseInterval) clearInterval(this._phaseInterval);
-    this._stopResize();
-  }
-
-  // ─── Resize handle ─────────────────────────────────────────────────────────
-
-  _startResize = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startWidth = this.state.width;
-    this._resizing = true;
-
-    const onMove = (ev: MouseEvent) => {
-      const newWidth = Math.max(280, Math.min(900, startWidth + (startX - ev.clientX)));
-      this.setState({ width: newWidth });
-    };
-    const onUp = () => {
-      AppEnv.config.set(AIConfig.keys.panelWidth, this.state.width);
-      this._stopResize();
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-    (this as any)._onMove = onMove;
-    (this as any)._onUp = onUp;
-  };
-
-  _stopResize() {
-    if ((this as any)._onMove) document.removeEventListener('mousemove', (this as any)._onMove);
-    if ((this as any)._onUp) document.removeEventListener('mouseup', (this as any)._onUp);
-    this._resizing = false;
   }
 
   // ─── History ───────────────────────────────────────────────────────────────
@@ -783,9 +746,7 @@ export default class AIChatPanel extends React.Component<
   };
 
   render() {
-    const { open, width } = this.state;
-    if (!open) return <div style={{ width: 0, flexShrink: 0 }} />;
-    return this._renderPanel(width);
+    return this.state.open ? this._renderPanel() : null;
   }
 
   _renderHistory() {
@@ -882,7 +843,7 @@ export default class AIChatPanel extends React.Component<
     );
   }
 
-  _renderPanel(width: number) {
+  _renderPanel() {
     const { turns, busy, input, citedSources, thread, showHistory } = this.state;
     const followUps =
       !busy && turns.length > 0 && turns[turns.length - 1].role === 'assistant'
@@ -903,8 +864,7 @@ export default class AIChatPanel extends React.Component<
                 : AIConfig.getModel();
 
     return (
-      <div className="ai-float-panel" style={{ width }}>
-        <div className="ai-resize-handle" onMouseDown={this._startResize} />
+      <div className="ai-float-panel">
         {/* Header */}
         <div className="ai-panel-header">
           <div className="ai-model-badge" title={localized('Model: %@', modelName)}>

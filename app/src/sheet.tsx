@@ -21,17 +21,25 @@ const FLEX = 10000;
 // here for a safety margin (locales, larger icon sets, etc).
 export const GLOBAL_TOOLBAR_CHROME_MIN_WIDTH = 800;
 
+// A fixed-width last column (the chat or contact panel, docked right of a flexible message
+// list) carries only the global right-hand items: window controls, the AI toggle and the
+// mode toggle. Measured at 190px; the rest of the toolbar sits over the columns to its left.
+export const FIXED_LAST_COLUMN_TOOLBAR_MIN_WIDTH = 240;
+
 // Ensures the LAST column (which mirrors sheet-toolbar.tsx's own `state.columns[length-1]`
 // placement of the global toolbar) is never narrower than the toolbar chrome needs, so it's
 // never possible to resize the window down to a state where those buttons get clipped.
-export function applyToolbarChromeFloor<T extends { minWidth: number }>(columns: T[]): T[] {
+export function applyToolbarChromeFloor<T extends { minWidth: number; maxWidth?: number }>(
+  columns: T[]
+): T[] {
   if (!columns.length) return columns;
   const last = columns.length - 1;
-  return columns.map((col, idx) =>
-    idx === last
-      ? { ...col, minWidth: Math.max(col.minWidth, GLOBAL_TOOLBAR_CHROME_MIN_WIDTH) }
-      : col
-  );
+  return columns.map((col, idx) => {
+    if (idx !== last) return col;
+    const fixed = col.maxWidth !== undefined && col.maxWidth < FLEX;
+    const floor = fixed ? FIXED_LAST_COLUMN_TOOLBAR_MIN_WIDTH : GLOBAL_TOOLBAR_CHROME_MIN_WIDTH;
+    return { ...col, minWidth: Math.max(col.minWidth, floor) };
+  });
 }
 
 const COLUMN_META: Record<string, { role: string; label: () => string }> = {
@@ -39,6 +47,7 @@ const COLUMN_META: Record<string, { role: string; label: () => string }> = {
   ThreadList: { role: 'region', label: () => localized('Thread list') },
   MessageList: { role: 'region', label: () => localized('Messages') },
   MessageListSidebar: { role: 'complementary', label: () => localized('Contact panel') },
+  AIChat: { role: 'complementary', label: () => localized('AI Assistant') },
   CalendarSidebar: { role: 'complementary', label: () => localized('Calendar sidebar') },
   CalendarContent: { role: 'region', label: () => localized('Calendar') },
   ActivityContent: { role: 'region', label: () => localized('Activity') },

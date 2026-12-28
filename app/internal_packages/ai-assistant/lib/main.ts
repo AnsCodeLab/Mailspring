@@ -1,4 +1,5 @@
 import {
+  Actions,
   ComponentRegistry,
   WorkspaceStore,
   PreferencesUIStore,
@@ -21,38 +22,99 @@ function registerPreferences() {
   PreferencesUIStore.registerPreferencesTab(prefsTab);
 }
 
-function registerFeatureUI() {
-  const React = require('react');
-  const ReactDOM = require('react-dom');
-  const { default: ChatPanel, AIToggleButton } = require('./chat-panel');
+const CHAT_COLUMN = 'AIChat';
 
-  // Render the chat panel as a real flex sibling to the email content column so it
-  // pushes the email left rather than floating on top of it.
-  const panelContainer = document.createElement('div');
-  panelContainer.id = 'ai-chat-panel-root';
-  panelContainer.style.cssText = 'display:flex;flex-shrink:0;height:100%;';
-
-  const attachPanel = () => {
-    // Insert right after the MessageList column (before MessageListSidebar / contact card)
-    const msgCol = document.querySelector('.column-MessageList');
-    const parent = msgCol?.parentElement;
-    if (parent && msgCol) {
-      parent.insertBefore(panelContainer, msgCol.nextSibling);
-    } else {
-      document.body.appendChild(panelContainer);
+// The chat column of each mail sheet hosts one panel that lives as long as the feature, so
+// closing it, going back to the list or visiting another section keeps a reply streaming and
+// a pending send counting down. The newest mounted host, the sheet on top, holds the panel.
+function makeChatColumnHost(React: any, panelRoot: HTMLElement) {
+  const hosts: HTMLElement[] = [];
+  const adopt = () => {
+    const host = hosts[hosts.length - 1];
+    if (!host) {
+      panelRoot.remove();
+    } else if (panelRoot.parentElement !== host) {
+      host.appendChild(panelRoot);
+      // A moved node loses its scroll position; show the latest message, as a new turn does.
+      const scroll = panelRoot.querySelector('.ai-chat-scroll');
+      if (scroll) scroll.scrollTop = scroll.scrollHeight;
     }
   };
-  // Wait for the sheet columns to render, then attach
-  setTimeout(attachPanel, 600);
 
-  ReactDOM.render(React.createElement(ChatPanel), panelContainer);
+  return class AIChatColumn extends React.Component {
+    static displayName = 'AIChatColumn';
+    // Column bounds; the sheet stores the width the user drags it to.
+    static containerStyles = { minWidth: 280, maxWidth: 900 };
+    _host = React.createRef();
+
+    componentDidMount() {
+      hosts.push(this._host.current);
+      adopt();
+    }
+
+    componentWillUnmount() {
+      hosts.splice(hosts.indexOf(this._host.current), 1);
+      adopt();
+    }
+
+    render() {
+      return React.createElement('div', { ref: this._host, className: 'ai-chat-column' });
+    }
+  };
+}
+
+// The chat panel is its own sheet column, docked between the email and the thread sidebar
+// (last in the list-mode mailbox), so the sheet owns its width, resizing and placement.
+function registerChatColumn(ChatPanel: any) {
+  const React = require('react');
+  const ReactDOM = require('react-dom');
+  const panelRoot = document.createElement('div');
+  panelRoot.className = 'ai-chat-panel-root';
+  ReactDOM.render(React.createElement(ChatPanel), panelRoot);
+  const ChatColumn = makeChatColumnHost(React, panelRoot);
+
+  const removeFromThreads = WorkspaceStore.insertColumn(
+    'Threads',
+    CHAT_COLUMN,
+    'MessageListSidebar'
+  );
+  const removeFromThread = WorkspaceStore.insertColumn('Thread', CHAT_COLUMN, 'MessageListSidebar');
+  const location = WorkspaceStore.Location[CHAT_COLUMN];
+
+  if (AppEnv.getColumnWidth(CHAT_COLUMN) == null) {
+    AppEnv.storeColumnWidth({ id: CHAT_COLUMN, width: AIConfig.getPanelWidth() });
+  }
+
+  // Closing the panel hides the column, so the email takes the space back.
+  const syncHidden = () => {
+    if (WorkspaceStore.isLocationHidden(location) === AIConfig.isPanelOpen()) {
+      Actions.toggleWorkspaceLocationHidden(location);
+    }
+  };
+  syncHidden();
+  const openSub = AppEnv.config.onDidChange(AIConfig.keys.panelOpen, syncHidden);
+
+  ComponentRegistry.register(ChatColumn, { location });
   featureDisposables.push(() => {
-    ReactDOM.unmountComponentAtNode(panelContainer);
-    panelContainer.remove();
+    ComponentRegistry.unregister(ChatColumn);
+    openSub.dispose();
+    removeFromThreads();
+    removeFromThread();
+    ReactDOM.unmountComponentAtNode(panelRoot);
+    panelRoot.remove();
   });
+}
 
+function registerFeatureUI() {
+  const { default: ChatPanel, AIToggleButton } = require('./chat-panel');
+  registerChatColumn(ChatPanel);
+
+  // Only the mail sheets have the chat column the button opens.
   ComponentRegistry.register(AIToggleButton, {
-    location: WorkspaceStore.Sheet.Global.Toolbar.Right,
+    locations: [
+      WorkspaceStore.Sheet.Threads.Toolbar.Right,
+      WorkspaceStore.Sheet.Thread.Toolbar.Right,
+    ],
   });
   featureDisposables.push(() => ComponentRegistry.unregister(AIToggleButton));
 
