@@ -35,7 +35,7 @@ describe('WorkspaceStore', function () {
     });
   });
 
-  describe('insertColumnBefore', function () {
+  describe('insertColumn', function () {
     const store = WorkspaceStore as any;
     const ids = (sheetId: string, mode: string) =>
       store.Sheet[sheetId].columns[mode].map((l) => l.id);
@@ -55,8 +55,8 @@ describe('WorkspaceStore', function () {
       store.undefineSheet('ColumnSpecSheet');
     });
 
-    it('docks the column before its neighbour, only in modes that have the neighbour', function () {
-      store.insertColumnBefore('ColumnSpecSheet', 'SpecChat', 'MessageListSidebar');
+    it('docks the column before its neighbour, or last in modes without it', function () {
+      store.insertColumn('ColumnSpecSheet', 'SpecChat', 'MessageListSidebar');
 
       expect(ids('ColumnSpecSheet', 'split')).toEqual([
         'RootSidebar',
@@ -65,12 +65,12 @@ describe('WorkspaceStore', function () {
         'SpecChat',
         'MessageListSidebar',
       ]);
-      expect(ids('ColumnSpecSheet', 'list')).toEqual(['RootSidebar', 'ThreadList']);
+      expect(ids('ColumnSpecSheet', 'list')).toEqual(['RootSidebar', 'ThreadList', 'SpecChat']);
     });
 
     it('does not add the column twice, and removes it with the returned function', function () {
-      const remove = store.insertColumnBefore('ColumnSpecSheet', 'SpecChat', 'MessageListSidebar');
-      store.insertColumnBefore('ColumnSpecSheet', 'SpecChat', 'MessageListSidebar');
+      const remove = store.insertColumn('ColumnSpecSheet', 'SpecChat', 'MessageListSidebar');
+      store.insertColumn('ColumnSpecSheet', 'SpecChat', 'MessageListSidebar');
       expect(ids('ColumnSpecSheet', 'split').filter((id) => id === 'SpecChat').length).toBe(1);
 
       remove();
@@ -80,6 +80,7 @@ describe('WorkspaceStore', function () {
         'MessageList',
         'MessageListSidebar',
       ]);
+      expect(ids('ColumnSpecSheet', 'list')).toEqual(['RootSidebar', 'ThreadList']);
     });
   });
 });

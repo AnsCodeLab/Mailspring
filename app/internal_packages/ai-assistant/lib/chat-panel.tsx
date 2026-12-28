@@ -219,8 +219,6 @@ export default class AIChatPanel extends React.Component<
   }
 > {
   static displayName = 'AIChatPanel';
-  // Column bounds; the sheet stores the width the user drags it to.
-  static containerStyles = { minWidth: 280, maxWidth: 900 };
 
   _unsub: () => void;
   _configSub1: { dispose: () => void } | null = null;

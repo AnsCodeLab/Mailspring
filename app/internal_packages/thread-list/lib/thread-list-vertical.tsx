@@ -9,6 +9,8 @@ class ThreadListVertical extends React.Component<
 > {
   static displayName = 'ThreadListVertical';
   static containerRequired = false;
+  // The list and reading pane share this column, so it keeps the message list's minimum.
+  static containerStyles = { minWidth: 480 };
 
   render() {
     const minHeight = 100;

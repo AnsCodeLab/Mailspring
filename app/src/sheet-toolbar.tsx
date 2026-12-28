@@ -254,6 +254,7 @@ const COLUMN_ARIA_LABELS: Record<string, string> = {
   ThreadList: localized('Thread list toolbar'),
   MessageList: localized('Message toolbar'),
   MessageListSidebar: localized('Contact panel toolbar'),
+  AIChat: localized('AI Assistant toolbar'),
   CalendarSidebar: localized('Sidebar toolbar'),
   CalendarContent: localized('Calendar toolbar'),
   ActivityContent: localized('Activity toolbar'),

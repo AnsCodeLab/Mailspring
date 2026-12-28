@@ -47,6 +47,7 @@ const COLUMN_META: Record<string, { role: string; label: () => string }> = {
   ThreadList: { role: 'region', label: () => localized('Thread list') },
   MessageList: { role: 'region', label: () => localized('Messages') },
   MessageListSidebar: { role: 'complementary', label: () => localized('Contact panel') },
+  AIChat: { role: 'complementary', label: () => localized('AI Assistant') },
   CalendarSidebar: { role: 'complementary', label: () => localized('Calendar sidebar') },
   CalendarContent: { role: 'region', label: () => localized('Calendar') },
   ActivityContent: { role: 'region', label: () => localized('Activity') },
