@@ -13,6 +13,8 @@ interface Item {
 }
 type SourceSelectProps = {
   value?: string;
+  /** Shown until a choice is made; an empty option would size the menu down to its caret. */
+  placeholder?: string;
   onChange: (...args: any[]) => any;
   options: Rx.Observable<Item[]> | Item[];
 };
@@ -81,7 +83,9 @@ class SourceSelect extends React.Component<SourceSelectProps, SourceSelectState>
 
     return (
       <TextSelect value={this.props.value || SOURCE_SELECT_NULL} onChange={this._onChange}>
-        <option key={SOURCE_SELECT_NULL} value={SOURCE_SELECT_NULL} />
+        <option key={SOURCE_SELECT_NULL} value={SOURCE_SELECT_NULL} disabled>
+          {this.props.placeholder}
+        </option>
         {this.state.options.map(({ value, name }) => (
           <option key={value} value={value}>
             {name}
@@ -185,6 +189,7 @@ export default class ScenarioEditorRow extends React.Component<ScenarioEditorRow
       return (
         <SourceSelect
           value={this.props.instance.value}
+          placeholder={template.placeholder}
           onChange={this._onChangeValue}
           options={template.values}
         />

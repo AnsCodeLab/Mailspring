@@ -80,6 +80,7 @@ export const ConditionTemplates = [
 
   new Template('hasAttachment', Template.Type.Enum, {
     name: localized('Has attachment'),
+    placeholder: localized('True or False'),
     emptyHint: localized('Choose True or False.'),
     values: [
       { name: localized('True'), value: 'true' },
@@ -93,6 +94,7 @@ export const ConditionTemplates = [
 
   new Template('starred', Template.Type.Enum, {
     name: localized('Starred'),
+    placeholder: localized('True or False'),
     emptyHint: localized('Choose True or False.'),
     values: [
       { name: localized('True'), value: 'true' },
@@ -177,6 +179,7 @@ export function ActionTemplatesForAccount(account): Template[] {
     templates.unshift(
       new Template('applyLabel', Template.Type.Enum, {
         name: localized('Apply Label'),
+        placeholder: localized('Choose a label'),
         emptyHint: localized('Choose a label.'),
         values: CategoryNamesObservable,
       })
@@ -185,6 +188,7 @@ export function ActionTemplatesForAccount(account): Template[] {
       // Named like the toolbar's move on Gmail: it replaces the thread's other labels with this one.
       new Template('moveToLabel', Template.Type.Enum, {
         name: localized('Move to Folder'),
+        placeholder: localized('Choose a folder'),
         emptyHint: localized('Choose a folder.'),
         values: CategoryNamesObservable,
       })
@@ -193,6 +197,7 @@ export function ActionTemplatesForAccount(account): Template[] {
     templates.unshift(
       new Template('changeFolder', Template.Type.Enum, {
         name: localized('Move to Folder'),
+        placeholder: localized('Choose a folder'),
         emptyHint: localized('Choose a folder.'),
         values: CategoryNamesObservable,
       })
