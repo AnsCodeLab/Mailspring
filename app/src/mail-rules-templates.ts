@@ -182,9 +182,10 @@ export function ActionTemplatesForAccount(account): Template[] {
       })
     );
     templates.unshift(
+      // Named like the toolbar's move on Gmail: it replaces the thread's other labels with this one.
       new Template('moveToLabel', Template.Type.Enum, {
-        name: localized('Move to Label'),
-        emptyHint: localized('Choose a label.'),
+        name: localized('Move to Folder'),
+        emptyHint: localized('Choose a folder.'),
         values: CategoryNamesObservable,
       })
     );
