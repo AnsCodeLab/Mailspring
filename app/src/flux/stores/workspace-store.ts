@@ -430,6 +430,28 @@ class WorkspaceStore extends MailspringStore {
     this.triggerDebounced();
   }
 
+  // Public: Adds a package's column to a sheet defined elsewhere, just before `beforeCol`, in
+  // every layout mode that has `beforeCol`. Returns a function that removes it again.
+  insertColumnBefore(sheetId: string, col: string, beforeCol: string): () => void {
+    const location = this.defineLocation(col);
+    const touched: { id: string }[][] = [];
+    for (const cols of Object.values(Sheet[sheetId]?.columns || {})) {
+      const idx = cols.findIndex((l) => l.id === beforeCol);
+      if (idx !== -1 && !cols.includes(location)) {
+        cols.splice(idx, 0, location);
+        touched.push(cols);
+      }
+    }
+    this.triggerDebounced();
+    return () => {
+      for (const cols of touched) {
+        const idx = cols.indexOf(location);
+        if (idx !== -1) cols.splice(idx, 1);
+      }
+      this.triggerDebounced();
+    };
+  }
+
   undefineSheet(id: string) {
     delete Sheet[id];
     this.triggerDebounced();

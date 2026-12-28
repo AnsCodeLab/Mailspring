@@ -1,4 +1,5 @@
 import {
+  Actions,
   ComponentRegistry,
   WorkspaceStore,
   PreferencesUIStore,
@@ -21,35 +22,48 @@ function registerPreferences() {
   PreferencesUIStore.registerPreferencesTab(prefsTab);
 }
 
-function registerFeatureUI() {
-  const React = require('react');
-  const ReactDOM = require('react-dom');
-  const { default: ChatPanel, AIToggleButton } = require('./chat-panel');
+const CHAT_COLUMN = 'AIChat';
 
-  // Render the chat panel as a real flex sibling to the email content column so it
-  // pushes the email left rather than floating on top of it.
-  const panelContainer = document.createElement('div');
-  panelContainer.id = 'ai-chat-panel-root';
-  panelContainer.style.cssText = 'display:flex;flex-shrink:0;height:100%;';
+// The chat panel is its own sheet column, docked between the email and the thread sidebar,
+// so the sheet owns its width, resizing and placement in every layout mode.
+function registerChatColumn(ChatPanel: any) {
+  const removeFromThreads = WorkspaceStore.insertColumnBefore(
+    'Threads',
+    CHAT_COLUMN,
+    'MessageListSidebar'
+  );
+  const removeFromThread = WorkspaceStore.insertColumnBefore(
+    'Thread',
+    CHAT_COLUMN,
+    'MessageListSidebar'
+  );
+  const location = WorkspaceStore.Location[CHAT_COLUMN];
 
-  const attachPanel = () => {
-    // Insert right after the MessageList column (before MessageListSidebar / contact card)
-    const msgCol = document.querySelector('.column-MessageList');
-    const parent = msgCol?.parentElement;
-    if (parent && msgCol) {
-      parent.insertBefore(panelContainer, msgCol.nextSibling);
-    } else {
-      document.body.appendChild(panelContainer);
+  if (AppEnv.getColumnWidth(CHAT_COLUMN) == null) {
+    AppEnv.storeColumnWidth({ id: CHAT_COLUMN, width: AIConfig.getPanelWidth() });
+  }
+
+  // Closing the panel hides the column, so the email takes the space back.
+  const syncHidden = () => {
+    if (WorkspaceStore.isLocationHidden(location) === AIConfig.isPanelOpen()) {
+      Actions.toggleWorkspaceLocationHidden(location);
     }
   };
-  // Wait for the sheet columns to render, then attach
-  setTimeout(attachPanel, 600);
+  syncHidden();
+  const openSub = AppEnv.config.onDidChange(AIConfig.keys.panelOpen, syncHidden);
 
-  ReactDOM.render(React.createElement(ChatPanel), panelContainer);
+  ComponentRegistry.register(ChatPanel, { location });
   featureDisposables.push(() => {
-    ReactDOM.unmountComponentAtNode(panelContainer);
-    panelContainer.remove();
+    ComponentRegistry.unregister(ChatPanel);
+    openSub.dispose();
+    removeFromThreads();
+    removeFromThread();
   });
+}
+
+function registerFeatureUI() {
+  const { default: ChatPanel, AIToggleButton } = require('./chat-panel');
+  registerChatColumn(ChatPanel);
 
   ComponentRegistry.register(AIToggleButton, {
     location: WorkspaceStore.Sheet.Global.Toolbar.Right,

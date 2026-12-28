@@ -130,6 +130,7 @@ export const AIConfig = {
   getWebSearchResults: () =>
     Math.max(1, get<number>(K.webSearchResults, RAG_DEFAULTS.webSearchResults)),
   isPanelOpen: () => get(K.panelOpen, true) === true,
+  // Seeds the chat column's width the first time it is shown; the sheet stores it after that.
   getPanelWidth: () => get<number>(K.panelWidth, 380),
   getCurrentSession(): string {
     let v = get<string>(K.currentSession, '');
