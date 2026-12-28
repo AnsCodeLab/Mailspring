@@ -56,6 +56,8 @@ export function windowMinimumWidth(
   return Math.ceil((content + chrome) * zoom);
 }
 
+let appliedMinimumWidth = 0;
+
 const COLUMN_META: Record<string, { role: string; label: () => string }> = {
   RootSidebar: { role: 'complementary', label: () => localized('Account sidebar') },
   ThreadList: { role: 'region', label: () => localized('Thread list') },
@@ -123,6 +125,8 @@ export default class Sheet extends React.Component<SheetProps, SheetState> {
       ComponentRegistry.listen(() => this.setState(this._buildState())),
       WorkspaceStore.listen(() => this.setState(this._buildState())),
     ];
+    // An interface zoom change resizes the page without relaying out the columns.
+    window.addEventListener('resize', this._onWindowResize);
   }
 
   // Not Utils.isEqualReact: it ignores `id` keys, and SheetDeclarations differ from each
@@ -140,14 +144,30 @@ export default class Sheet extends React.Component<SheetProps, SheetState> {
       this.setState(this._buildState());
     }
     this.props.onColumnSizeChanged(this);
-    AppEnv.setMinimumWidth(
-      windowMinimumWidth(this.state.columns, this._el.current, webFrame.getZoomFactor())
-    );
+    this._applyMinimumWidth();
   }
 
   componentWillUnmount() {
     this.unlisteners.forEach((u) => u());
     this.unlisteners = [];
+    window.removeEventListener('resize', this._onWindowResize);
+  }
+
+  _onWindowResize = () => {
+    if (WorkspaceStore.topSheet() === this.props.data) this._applyMinimumWidth();
+  };
+
+  _applyMinimumWidth() {
+    const width = windowMinimumWidth(
+      this.state.columns,
+      this._el.current,
+      webFrame.getZoomFactor()
+    );
+    // Resizes fire continuously while the window is dragged; setMinimumSize is a main-process call.
+    if (width !== appliedMinimumWidth) {
+      appliedMinimumWidth = width;
+      AppEnv.setMinimumWidth(width);
+    }
   }
 
   _columnFlexboxElements() {
