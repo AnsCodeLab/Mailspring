@@ -189,11 +189,10 @@ export function ActionTemplatesForAccount(account): Template[] {
       })
     );
   } else {
-    templates.push(
+    templates.unshift(
       new Template('changeFolder', Template.Type.Enum, {
-        name: localized('Move Message'),
+        name: localized('Move to Folder'),
         emptyHint: localized('Choose a folder.'),
-        valueLabel: 'to folder:',
         values: CategoryNamesObservable,
       })
     );
