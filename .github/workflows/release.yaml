@@ -171,9 +171,13 @@ jobs:
             - The sync engine is upstream's, built and published by the AnsCodeLab/Mailspring-Sync fork
 
             **AI Assistant**
-            - AI chat sidebar per email thread with citations and knowledge base search
+            - AI chat panel per email thread with citations and knowledge base search, docked to the right of the email as its own column
+            - Chat panel uses larger, plainer text with no decorative styling
+            - Replies render full Markdown: tables (with Copy as CSV), syntax-highlighted code, task lists, and bar, line and pie charts
+            - omp CLI available as a provider alongside Claude CLI
+            - Settings tab uses the same card-and-row layout as the other Preferences tabs, with readable text sizes; the web search API key is no longer cleared when its field loses focus
             - Agentic skills: search mailbox, create drafts, send email (with countdown confirmation), archive/trash, web search, fetch web pages
-            - Composer AI button (Rewrite, Shorter, Longer, Formal, Casual, Fix Grammar, Suggest Next Line, Draft Reply)
+            - Composer AI button (Rewrite, Shorter, Longer, Formal, Casual, Fix Grammar, Suggest Next Line, Draft Reply); each command's prompt can be edited in Preferences, and Draft Reply now answers the email you are replying to
             - Per-turn "Use as draft reply" button under each AI response
             - Conversation history with session resume
             - Supports any OpenAI-compatible API (local models via Ollama/LM Studio, OpenAI, etc.)
@@ -197,6 +201,12 @@ jobs:
             - Fixed the left sidebar (accounts and folders) failing to load in packaged builds
             - The composer's Cut / Copy / Paste toolbar buttons work again with Electron 44
             - Fixed an error shown in place of the message header for some emails (images setting looked up a folder that had not loaded yet)
+            - Sidebar count badges show white numbers on the blue badge again
+            - The window can no longer be made narrower than its columns need, including the navigation rail and the interface zoom
+
+            **Mail Rules**
+            - "Move to Folder" action, listed first, for Office 365, IMAP and Gmail accounts
+            - The folder or label menu shows "Choose a folder" or "Choose a label" until one is picked, instead of an invisible empty menu
 
             **Linux**
             - Fixed "could not store your password securely" error appearing even when a working secret service (GNOME Keyring/KWallet) is reachable, on launchers that don't propagate `XDG_CURRENT_DESKTOP`/`DESKTOP_SESSION` (systemd user units, some window managers, process supervisors)
