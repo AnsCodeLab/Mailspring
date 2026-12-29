@@ -99,7 +99,9 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: macos-26
+          # macos-26 arm64 runners repeatedly went unassigned for capacity
+          # ("not acquired by Runner of type hosted"); the build needs no macOS 26 SDK.
+          - os: macos-15
             arch: arm64
             zip: Mailspring-AppleSilicon.zip
           - os: macos-26-intel
